@@ -7,6 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**;testcases\**;.agent_works\**;.designs\**</DefaultItemExcludes>
+    <ApplicationIcon>file_explorer.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="file_explorer.ico" />
+  </ItemGroup>
 
 </Project>
