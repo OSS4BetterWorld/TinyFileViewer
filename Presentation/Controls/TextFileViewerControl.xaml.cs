@@ -24,6 +24,21 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
     private double _panStartH;
     private double _panStartV;
     private ScrollViewer? _listScrollViewer;
+    private ISyntaxHighlighter? _syntaxHighlighter;
+    private bool[]? _inBlockCommentAtLineStart;
+    private bool _isUpdatingSyntaxCombo;
+
+    public static readonly DependencyProperty SyntaxContextProperty = DependencyProperty.Register(
+        nameof(SyntaxContext),
+        typeof(SyntaxHighlightContext),
+        typeof(TextFileViewerControl),
+        new PropertyMetadata(null));
+
+    public SyntaxHighlightContext? SyntaxContext
+    {
+        get => (SyntaxHighlightContext?)GetValue(SyntaxContextProperty);
+        set => SetValue(SyntaxContextProperty, value);
+    }
 
     public bool ClickToCopyEnabled { get; set; }
     public event EventHandler<string>? StatusChanged;
@@ -33,18 +48,25 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
         InitializeComponent();
     }
 
-    public void RefreshTheme() => RefreshVisibleHighlights();
+    public void RefreshTheme()
+    {
+        RefreshVisibleHighlights();
+        RefreshVisibleSyntaxTokens();
+    }
 
     public void LoadSource(
         ILineIndexedFileSource source,
         IClipboardService clipboard,
         IReadOnlyCollection<int>? initialHighlightedLines = null,
-        Action<IReadOnlyCollection<int>>? onHighlightsChanged = null)
+        Action<IReadOnlyCollection<int>>? onHighlightsChanged = null,
+        ISyntaxHighlighter? syntaxHighlighter = null,
+        bool autoDetectSyntax = false)
     {
         _source = source;
         _clipboard = clipboard;
         _lastSearchLine = 1;
         _onHighlightsChanged = onHighlightsChanged;
+        _syntaxHighlighter = syntaxHighlighter;
 
         _highlightedLines.Clear();
         if (initialHighlightedLines is not null)
@@ -52,10 +74,116 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
             foreach (int line in initialHighlightedLines) _highlightedLines.Add(line);
         }
 
+        ConfigureSyntaxSelector(source.FilePath, autoDetectSyntax);
+
         lst_text_virtual.ItemsSource = new VirtualizingTextLineList(source);
         txt_range_start.Text = "1";
         txt_range_end.Text = Math.Min(100, Math.Max(1, source.LineCount)).ToString();
-        StatusChanged?.Invoke(this, $"Loaded {source.LineCount:N0} lines ({source.EncodingName})");
+        string langSuffix = SyntaxContext is not null && SyntaxContext.Language.Id != _syntaxHighlighter?.PlainLanguage.Id
+            ? $" | {SyntaxContext.Language.DisplayName}"
+            : string.Empty;
+        StatusChanged?.Invoke(this, $"Loaded {source.LineCount:N0} lines ({source.EncodingName}){langSuffix}");
+    }
+
+    private void ConfigureSyntaxSelector(string filePath, bool autoDetectSyntax)
+    {
+        if (_syntaxHighlighter is null)
+        {
+            cmb_syntax_lang.ItemsSource = null;
+            cmb_syntax_lang.IsEnabled = false;
+            SyntaxContext = null;
+            _inBlockCommentAtLineStart = null;
+            return;
+        }
+
+        _isUpdatingSyntaxCombo = true;
+        cmb_syntax_lang.ItemsSource = _syntaxHighlighter.SupportedLanguages;
+        cmb_syntax_lang.IsEnabled = true;
+
+        SyntaxLanguage selected = autoDetectSyntax
+            ? _syntaxHighlighter.DetectLanguage(filePath)
+            : _syntaxHighlighter.PlainLanguage;
+
+        cmb_syntax_lang.SelectedItem = selected;
+        _isUpdatingSyntaxCombo = false;
+
+        ApplySyntaxLanguage(selected);
+    }
+
+    private void OnSyntaxLanguageChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingSyntaxCombo || cmb_syntax_lang.SelectedItem is not SyntaxLanguage lang) return;
+        ApplySyntaxLanguage(lang);
+        StatusChanged?.Invoke(this, $"Syntax highlighting: {lang.DisplayName}");
+    }
+
+    private void ApplySyntaxLanguage(SyntaxLanguage language)
+    {
+        if (_syntaxHighlighter is null)
+        {
+            SyntaxContext = null;
+            _inBlockCommentAtLineStart = null;
+            return;
+        }
+
+        RebuildBlockCommentStates(language);
+
+        int nextRev = (SyntaxContext?.Revision ?? 0) + 1;
+        SyntaxContext = new SyntaxHighlightContext
+        {
+            Highlighter = _syntaxHighlighter,
+            Language = language,
+            GetLineStartState = GetBlockCommentStartState,
+            Revision = nextRev
+        };
+    }
+
+    private SyntaxLineState GetBlockCommentStartState(int oneBasedLineNumber)
+    {
+        if (_inBlockCommentAtLineStart is null || oneBasedLineNumber < 1 || oneBasedLineNumber > _inBlockCommentAtLineStart.Length)
+        {
+            return SyntaxLineState.Initial;
+        }
+
+        return new SyntaxLineState(_inBlockCommentAtLineStart[oneBasedLineNumber - 1]);
+    }
+
+    private void RebuildBlockCommentStates(SyntaxLanguage language)
+    {
+        const int maxPrecomputeLines = 50_000;
+        if (_source is null ||
+            _syntaxHighlighter is null ||
+            string.IsNullOrEmpty(language.BlockCommentStart) ||
+            language.Id == _syntaxHighlighter.PlainLanguage.Id ||
+            _source.LineCount <= 0 ||
+            _source.LineCount > maxPrecomputeLines)
+        {
+            _inBlockCommentAtLineStart = null;
+            return;
+        }
+
+        int count = _source.LineCount;
+        var states = new bool[count];
+        var state = SyntaxLineState.Initial;
+        for (int lineNum = 1; lineNum <= count; lineNum++)
+        {
+            states[lineNum - 1] = state.InBlockComment;
+            string lineText = _source.GetLine(lineNum).Text;
+            _syntaxHighlighter.TokenizeLine(lineText, language, state, out state);
+        }
+        _inBlockCommentAtLineStart = states;
+    }
+
+    private void RefreshVisibleSyntaxTokens()
+    {
+        for (int i = 0; i < lst_text_virtual.Items.Count; i++)
+        {
+            if (lst_text_virtual.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem item)
+            {
+                var tb = FindVisualChild<SyntaxHighlightedLineTextBlock>(item);
+                tb?.RenderTokens();
+            }
+        }
     }
 
     private void SetZoom(double newZoom)

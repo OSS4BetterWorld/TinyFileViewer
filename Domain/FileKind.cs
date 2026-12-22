@@ -9,5 +9,6 @@ public enum FileKind
     Text = 1,
     Markdown = 2,
     Csv = 3,
-    Image = 4
+    Image = 4,
+    Code = 5
 }

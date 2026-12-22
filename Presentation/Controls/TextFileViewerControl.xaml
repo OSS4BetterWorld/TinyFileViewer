@@ -1,6 +1,7 @@
 <UserControl x:Class="TinyFileViewer.Presentation.Controls.TextFileViewerControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:TinyFileViewer.Presentation.Controls"
              x:Name="ctrl_text_viewer"
              Tag="sc_text_viewer">
     <Grid Background="{DynamicResource BgPrimaryBrush}">
@@ -44,6 +45,13 @@
                 <TextBlock x:Name="lbl_text_zoom" Text="100%" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="6,0" MinWidth="40" TextAlignment="Center"/>
                 <Button x:Name="btn_text_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick"/>
                 <Button x:Name="btn_text_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomResetClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <TextBlock Text="Syntax:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                <ComboBox x:Name="cmb_syntax_lang" Width="125" Style="{StaticResource sc_combo}" Tag="sc_combo"
+                          DisplayMemberPath="DisplayName" SelectionChanged="OnSyntaxLanguageChanged"
+                          ToolTip="Syntax highlighting language"/>
             </WrapPanel>
         </Border>
 
@@ -97,10 +105,12 @@
                                    TextAlignment="Right"
                                    Margin="0,0,12,0"
                                    IsHitTestVisible="False"/>
-                        <TextBlock Grid.Column="1"
-                                   Text="{Binding Text}"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"
-                                   TextWrapping="NoWrap"/>
+                        <local:SyntaxHighlightedLineTextBlock Grid.Column="1"
+                                                              LineText="{Binding Text}"
+                                                              LineNumber="{Binding LineNumber}"
+                                                              HighlightContext="{Binding SyntaxContext, ElementName=ctrl_text_viewer}"
+                                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                                              TextWrapping="NoWrap"/>
                     </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>

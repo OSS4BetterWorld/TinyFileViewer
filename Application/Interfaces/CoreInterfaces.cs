@@ -41,6 +41,19 @@ public interface IFileTypeDetector
     FileKind Detect(string filePath);
 }
 
+public interface ISyntaxHighlighter
+{
+    IReadOnlyList<SyntaxLanguage> SupportedLanguages { get; }
+    SyntaxLanguage PlainLanguage { get; }
+    SyntaxLanguage DetectLanguage(string filePath);
+    SyntaxLanguage? FindLanguageById(string id);
+    IReadOnlyList<SyntaxToken> TokenizeLine(
+        string line,
+        SyntaxLanguage language,
+        SyntaxLineState state,
+        out SyntaxLineState nextState);
+}
+
 public interface IClipboardService
 {
     void SetText(string text);

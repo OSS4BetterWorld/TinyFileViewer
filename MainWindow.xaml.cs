@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private readonly IFileTypeDetector _fileTypeDetector = new FileTypeDetector();
     private readonly ICsvParser _csvParser = new Rfc4180CsvParser();
     private readonly IMarkdownParser _markdownParser = new SimpleMarkdownParser();
+    private readonly ISyntaxHighlighter _syntaxHighlighter = new CodeSyntaxHighlighter();
     private readonly WpfClipboardService _clipboardService = new();
     private readonly ImageCacheService _imageCache = new(16);
     private readonly IThemeManager _themeManager = new ThemeManager();
@@ -96,7 +97,8 @@ public partial class MainWindow : Window
         {
             Title = "Open File(s)",
             Multiselect = true,
-            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.cs|" +
+            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.html;*.htm;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
+                     "Code Files (*.cs;*.py;*.js;*.ts;*.json;*.xml;*.html;*.css;*.sql;*.go;*.rs;*.cpp;*.java)|*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.json;*.xml;*.xaml;*.html;*.htm;*.css;*.scss;*.sql;*.ps1;*.sh;*.yaml;*.yml;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt|" +
                      "Markdown (*.md;*.markdown)|*.md;*.markdown|" +
                      "CSV / TSV (*.csv;*.tsv)|*.csv;*.tsv|" +
                      "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff|" +
@@ -167,12 +169,21 @@ public partial class MainWindow : Window
                     viewerControl = mdViewer;
                     break;
                 }
+                case FileKind.Code:
+                {
+                    var textSource = await PagedTextFileSource.OpenAsync(fullPath);
+                    source = textSource;
+                    var codeViewer = new TextFileViewerControl();
+                    codeViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: true);
+                    viewerControl = codeViewer;
+                    break;
+                }
                 default:
                 {
                     var textSource = await PagedTextFileSource.OpenAsync(fullPath);
                     source = textSource;
                     var textViewer = new TextFileViewerControl();
-                    textViewer.LoadSource(textSource, _clipboardService);
+                    textViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: false);
                     viewerControl = textViewer;
                     break;
                 }

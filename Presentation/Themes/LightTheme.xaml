@@ -32,4 +32,17 @@
     <SolidColorBrush x:Key="SelectionOverlayBrush" Color="{StaticResource SelectionOverlayColor}"/>
     <SolidColorBrush x:Key="HighlightBgBrush" Color="{StaticResource HighlightBgColor}"/>
     <SolidColorBrush x:Key="HighlightBorderBrush" Color="{StaticResource HighlightBorderColor}"/>
+
+    <!-- Syntax Highlighting Brushes (Light) -->
+    <SolidColorBrush x:Key="SyntaxKeywordBrush" Color="#AF00DB"/>
+    <SolidColorBrush x:Key="SyntaxTypeBrush" Color="#267F99"/>
+    <SolidColorBrush x:Key="SyntaxStringBrush" Color="#A31515"/>
+    <SolidColorBrush x:Key="SyntaxCommentBrush" Color="#008000"/>
+    <SolidColorBrush x:Key="SyntaxNumberBrush" Color="#098658"/>
+    <SolidColorBrush x:Key="SyntaxOperatorBrush" Color="#334155"/>
+    <SolidColorBrush x:Key="SyntaxPreprocessorBrush" Color="#64748B"/>
+    <SolidColorBrush x:Key="SyntaxTagBrush" Color="#800000"/>
+    <SolidColorBrush x:Key="SyntaxAttributeBrush" Color="#E50000"/>
+    <SolidColorBrush x:Key="SyntaxFunctionBrush" Color="#795E26"/>
+    <SolidColorBrush x:Key="SyntaxKeyBrush" Color="#0451A5"/>
 </ResourceDictionary>
