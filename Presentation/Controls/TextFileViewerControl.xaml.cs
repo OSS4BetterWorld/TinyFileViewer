@@ -6,6 +6,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using TinyFileViewer.Application.Interfaces;
+using TinyFileViewer.Application.Services;
+using TinyFileViewer.Application.Telemetry;
 using TinyFileViewer.Domain;
 using TinyFileViewer.Infrastructure.Files;
 using TinyFileViewer.Presentation.Virtualization;
@@ -17,7 +19,12 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private ILineIndexedFileSource? _source;
     private IClipboardService? _clipboard;
     private ITextDocumentService _textDocumentService = new TextDocumentService();
-    private int _lastSearchLine = 1;
+
+    // View Mode Search state
+    private IReadOnlyList<TextSearchMatch> _searchMatches = [];
+    private int _currentMatchIndex = -1;
+    private string _activeSearchQuery = string.Empty;
+    private StringComparison _activeSearchComparison = StringComparison.OrdinalIgnoreCase;
 
     private readonly HashSet<int> _highlightedLines = [];
     private Action<IReadOnlyCollection<int>>? _onHighlightsChanged;
@@ -53,6 +60,18 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         set => SetValue(SyntaxContextProperty, value);
     }
 
+    public static readonly DependencyProperty SearchContextProperty = DependencyProperty.Register(
+        nameof(SearchContext),
+        typeof(SearchHighlightContext),
+        typeof(TextFileViewerControl),
+        new PropertyMetadata(null));
+
+    public SearchHighlightContext? SearchContext
+    {
+        get => (SearchHighlightContext?)GetValue(SearchContextProperty);
+        set => SetValue(SearchContextProperty, value);
+    }
+
     public bool ClickToCopyEnabled { get; set; }
     public bool IsEditMode => _isEditMode;
     public bool HasUnsavedChanges => _hasUnsavedChanges;
@@ -86,7 +105,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     {
         _source = source;
         _clipboard = clipboard;
-        _lastSearchLine = 1;
+        ResetSearchState();
         _onHighlightsChanged = onHighlightsChanged;
         _syntaxHighlighter = syntaxHighlighter;
         _autoDetectSyntax = autoDetectSyntax;
@@ -115,7 +134,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     public void RefreshViewSource(ILineIndexedFileSource newSource)
     {
         _source = newSource;
-        _lastSearchLine = 1;
+        ResetSearchState();
         ConfigureSyntaxSelector(newSource.FilePath, _autoDetectSyntax);
         lst_text_virtual.ItemsSource = new VirtualizingTextLineList(newSource);
         txt_range_start.Text = "1";
@@ -438,7 +457,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
     private void OnEditFindNextClick(object sender, RoutedEventArgs e) => FindNextInEditor();
 
-    private bool FindNextInEditor()
+    private bool FindNextInEditor(bool forward = true)
     {
         string query = txt_edit_find.Text;
         if (string.IsNullOrEmpty(query)) return false;
@@ -448,13 +467,28 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             ? StringComparison.Ordinal
             : StringComparison.OrdinalIgnoreCase;
 
-        int startPos = txt_text_editor.SelectionStart + txt_text_editor.SelectionLength;
-        if (startPos > text.Length) startPos = 0;
-
-        int found = text.IndexOf(query, startPos, cmp);
-        if (found < 0 && startPos > 0)
+        int found;
+        if (forward)
         {
-            found = text.IndexOf(query, 0, cmp);
+            int startPos = txt_text_editor.SelectionStart + txt_text_editor.SelectionLength;
+            if (startPos > text.Length) startPos = 0;
+
+            found = text.IndexOf(query, startPos, cmp);
+            if (found < 0 && startPos > 0)
+            {
+                found = text.IndexOf(query, 0, cmp);
+            }
+        }
+        else
+        {
+            int searchEnd = txt_text_editor.SelectionStart > 0
+                ? txt_text_editor.SelectionStart - 1
+                : text.Length - 1;
+            found = searchEnd >= 0 ? text.LastIndexOf(query, searchEnd, cmp) : -1;
+            if (found < 0 && text.Length > 0)
+            {
+                found = text.LastIndexOf(query, text.Length - 1, cmp);
+            }
         }
 
         if (found >= 0)
@@ -855,27 +889,217 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         StatusChanged?.Invoke(this, $"Jumped to line {line:N0}");
     }
 
-    private void OnFindNextClick(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Focuses the search input (F3) and selects any existing query.
+    /// </summary>
+    public void ActivateSearch()
     {
-        if (_source is null || string.IsNullOrEmpty(txt_text_search.Text)) return;
-
-        string query = txt_text_search.Text;
-        int total = _source.LineCount;
-        for (int offset = 0; offset < total; offset++)
+        if (_isEditMode)
         {
-            int lineNum = ((_lastSearchLine - 1 + offset) % total) + 1;
-            var line = _source.GetLine(lineNum);
-            if (line.Text.Contains(query, StringComparison.OrdinalIgnoreCase))
-            {
-                _lastSearchLine = lineNum + 1;
-                lst_text_virtual.SelectedIndex = lineNum - 1;
-                lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[lineNum - 1]);
-                StatusChanged?.Invoke(this, $"Found '{query}' at line {lineNum:N0}");
-                return;
-            }
+            txt_edit_find.Focus();
+            txt_edit_find.SelectAll();
+            return;
         }
 
-        StatusChanged?.Invoke(this, $"'{query}' not found");
+        txt_text_search.Focus();
+        txt_text_search.SelectAll();
+    }
+
+    /// <summary>
+    /// Navigates to the next (F5) or previous (Shift+F5) search match.
+    /// </summary>
+    public void NavigateSearch(bool forward = true)
+    {
+        if (_isEditMode)
+        {
+            FindNextInEditor(forward);
+            return;
+        }
+
+        if (_source is null) return;
+        string query = txt_text_search.Text;
+        if (string.IsNullOrEmpty(query))
+        {
+            ActivateSearch();
+            return;
+        }
+
+        StringComparison comparison = GetSearchComparison();
+        if (!string.Equals(query, _activeSearchQuery, StringComparison.Ordinal) ||
+            comparison != _activeSearchComparison)
+        {
+            ExecuteSearch(jumpToFirst: false);
+        }
+
+        if (_searchMatches.Count == 0)
+        {
+            StatusChanged?.Invoke(this, $"'{query}' not found");
+            return;
+        }
+
+        _currentMatchIndex = TextSearchService.GetNextMatchIndex(_currentMatchIndex, _searchMatches.Count, forward);
+        NavigateToCurrentMatch();
+    }
+
+    private StringComparison GetSearchComparison()
+        => chk_text_match_case.IsChecked == true
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
+
+    private void ExecuteSearch(bool jumpToFirst)
+    {
+        if (_source is null) return;
+
+        string query = txt_text_search.Text;
+        StringComparison comparison = GetSearchComparison();
+
+        if (string.IsNullOrEmpty(query))
+        {
+            ClearSearchState();
+            return;
+        }
+
+        using var activity = ViewerTelemetry.Source.StartActivity("TextSearch");
+        activity?.SetTag("query.length", query.Length);
+        activity?.SetTag("match_case", comparison == StringComparison.Ordinal);
+
+        _activeSearchQuery = query;
+        _activeSearchComparison = comparison;
+        _searchMatches = TextSearchService.FindAllMatches(_source, query, comparison);
+        _currentMatchIndex = jumpToFirst && _searchMatches.Count > 0 ? 0 : -1;
+
+        activity?.SetTag("match.count", _searchMatches.Count);
+
+        UpdateSearchVisuals();
+
+        if (_searchMatches.Count == 0)
+        {
+            StatusChanged?.Invoke(this, $"'{query}' not found");
+            return;
+        }
+
+        if (jumpToFirst)
+        {
+            NavigateToCurrentMatch();
+        }
+        else
+        {
+            string capNote = _searchMatches.Count >= TextSearchService.DefaultMaxMatches ? "+" : string.Empty;
+            StatusChanged?.Invoke(this, $"Found {_searchMatches.Count:N0}{capNote} match(es) for '{query}' — press F5 to navigate");
+        }
+    }
+
+    private void NavigateToCurrentMatch()
+    {
+        if (_currentMatchIndex < 0 || _currentMatchIndex >= _searchMatches.Count) return;
+
+        var match = _searchMatches[_currentMatchIndex];
+        UpdateSearchVisuals();
+
+        int itemIndex = match.LineNumber - 1;
+        if (itemIndex >= 0 && itemIndex < lst_text_virtual.Items.Count)
+        {
+            lst_text_virtual.SelectedIndex = itemIndex;
+            lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[itemIndex]);
+        }
+
+        string capNote = _searchMatches.Count >= TextSearchService.DefaultMaxMatches ? "+" : string.Empty;
+        StatusChanged?.Invoke(
+            this,
+            $"Match {_currentMatchIndex + 1:N0} of {_searchMatches.Count:N0}{capNote} for '{_activeSearchQuery}' (Line {match.LineNumber:N0}, Col {match.Start + 1:N0})");
+    }
+
+    private void UpdateSearchVisuals()
+    {
+        bool hasQuery = !string.IsNullOrEmpty(_activeSearchQuery);
+        badge_text_search_count.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+        btn_text_search_clear.Visibility = hasQuery ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!hasQuery)
+        {
+            lbl_text_search_count.Text = "0/0";
+            SearchContext = null;
+            RefreshVisibleSyntaxTokens();
+            return;
+        }
+
+        string capNote = _searchMatches.Count >= TextSearchService.DefaultMaxMatches ? "+" : string.Empty;
+        lbl_text_search_count.Text = _searchMatches.Count == 0
+            ? "0/0"
+            : _currentMatchIndex >= 0
+                ? $"{_currentMatchIndex + 1}/{_searchMatches.Count}{capNote}"
+                : $"{_searchMatches.Count}{capNote}";
+
+        int activeLine = 0;
+        int activeStart = -1;
+        if (_currentMatchIndex >= 0 && _currentMatchIndex < _searchMatches.Count)
+        {
+            activeLine = _searchMatches[_currentMatchIndex].LineNumber;
+            activeStart = _searchMatches[_currentMatchIndex].Start;
+        }
+
+        int nextRev = (SearchContext?.Revision ?? 0) + 1;
+        SearchContext = new SearchHighlightContext
+        {
+            Query = _activeSearchQuery,
+            Comparison = _activeSearchComparison,
+            ActiveLineNumber = activeLine,
+            ActiveMatchStart = activeStart,
+            Revision = nextRev
+        };
+
+        RefreshVisibleSyntaxTokens();
+    }
+
+    private void ClearSearchState()
+    {
+        _searchMatches = [];
+        _currentMatchIndex = -1;
+        _activeSearchQuery = string.Empty;
+        UpdateSearchVisuals();
+    }
+
+    private void ResetSearchState()
+    {
+        txt_text_search.Text = string.Empty;
+        ClearSearchState();
+    }
+
+    private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_source is null) return;
+        ExecuteSearch(jumpToFirst: false);
+    }
+
+    private void OnSearchMatchCaseChanged(object sender, RoutedEventArgs e)
+    {
+        if (_source is null || string.IsNullOrEmpty(txt_text_search.Text)) return;
+        ExecuteSearch(jumpToFirst: false);
+    }
+
+    private void OnSearchBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            NavigateSearch(forward: !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ResetSearchState();
+            lst_text_virtual.Focus();
+            e.Handled = true;
+        }
+    }
+
+    private void OnFindNextClick(object sender, RoutedEventArgs e) => NavigateSearch(forward: true);
+    private void OnFindPrevClick(object sender, RoutedEventArgs e) => NavigateSearch(forward: false);
+
+    private void OnClearSearchClick(object sender, RoutedEventArgs e)
+    {
+        ResetSearchState();
+        lst_text_virtual.Focus();
+        StatusChanged?.Invoke(this, "Search cleared");
     }
 
     private void OnListKeyDown(object sender, KeyEventArgs e)

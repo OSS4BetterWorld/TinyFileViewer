@@ -31,8 +31,20 @@
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
-                <TextBox x:Name="txt_text_search" Width="130" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Find text"/>
-                <Button x:Name="btn_text_find" Content="Find Next" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnFindNextClick"/>
+                <TextBox x:Name="txt_text_search" Width="140" Style="{StaticResource sc_input}" Tag="sc_input"
+                         ToolTip="Find text (F3)" KeyDown="OnSearchBoxKeyDown" TextChanged="OnSearchTextChanged"/>
+                <CheckBox x:Name="chk_text_match_case" Content="Aa" Foreground="{DynamicResource TextSecondaryBrush}"
+                          VerticalAlignment="Center" Margin="4,0,4,0" ToolTip="Match case"
+                          Tag="sc_checkbox" Checked="OnSearchMatchCaseChanged" Unchecked="OnSearchMatchCaseChanged"/>
+                <Button x:Name="btn_text_find_prev" Content="◀" Width="26" Style="{StaticResource sc_btn}" Tag="sc_btn"
+                        ToolTip="Previous match (Shift+F5)" Click="OnFindPrevClick"/>
+                <Button x:Name="btn_text_find" Content="▶" Width="26" Style="{StaticResource sc_btn}" Tag="sc_btn"
+                        ToolTip="Next match (F5)" Click="OnFindNextClick"/>
+                <Border x:Name="badge_text_search_count" Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="4,0,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="lbl_text_search_count" Text="0/0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                </Border>
+                <Button x:Name="btn_text_search_clear" Content="✕" Width="24" Style="{StaticResource sc_btn}" Tag="sc_btn"
+                        ToolTip="Clear search (Esc)" Click="OnClearSearchClick" Visibility="Collapsed"/>
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
@@ -139,6 +151,7 @@
                                                               LineText="{Binding Text}"
                                                               LineNumber="{Binding LineNumber}"
                                                               HighlightContext="{Binding SyntaxContext, ElementName=ctrl_text_viewer}"
+                                                              SearchContext="{Binding SearchContext, ElementName=ctrl_text_viewer}"
                                                               Foreground="{DynamicResource TextPrimaryBrush}"
                                                               TextWrapping="NoWrap"/>
                     </Grid>

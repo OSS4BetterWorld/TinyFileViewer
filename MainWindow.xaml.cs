@@ -502,7 +502,28 @@ public partial class MainWindow : Window
 
     private async void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (_showingHome || _activeTab?.ViewerControl is not IEditableDocumentControl editable)
+        if (_showingHome)
+        {
+            return;
+        }
+
+        if (_activeTab?.ViewerControl is TextFileViewerControl textViewer)
+        {
+            if (e.Key == Key.F3)
+            {
+                e.Handled = true;
+                textViewer.ActivateSearch();
+                return;
+            }
+            if (e.Key == Key.F5)
+            {
+                e.Handled = true;
+                textViewer.NavigateSearch(!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+                return;
+            }
+        }
+
+        if (_activeTab?.ViewerControl is not IEditableDocumentControl editable)
         {
             return;
         }

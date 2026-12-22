@@ -32,6 +32,9 @@
     <SolidColorBrush x:Key="SelectionOverlayBrush" Color="{StaticResource SelectionOverlayColor}"/>
     <SolidColorBrush x:Key="HighlightBgBrush" Color="{StaticResource HighlightBgColor}"/>
     <SolidColorBrush x:Key="HighlightBorderBrush" Color="{StaticResource HighlightBorderColor}"/>
+    <SolidColorBrush x:Key="SearchMatchBgBrush" Color="#66FACC15"/>
+    <SolidColorBrush x:Key="SearchCurrentMatchBgBrush" Color="#FFF97316"/>
+    <SolidColorBrush x:Key="SearchCurrentMatchFgBrush" Color="#0F172A"/>
 
     <!-- Syntax Highlighting Brushes (Dark) -->
     <SolidColorBrush x:Key="SyntaxKeywordBrush" Color="#C586C0"/>
