@@ -79,10 +79,66 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <DockPanel Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+                    <!-- Workspace Selector Bar -->
+                    <DockPanel x:Name="panel_workspace_bar" Grid.Row="0" Margin="0,0,0,10" LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Workspace:"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"/>
+                            <ComboBox x:Name="cmb_workspace_selector"
+                                      MinWidth="160"
+                                      MaxWidth="240"
+                                      DisplayMemberPath="Name"
+                                      SelectedValuePath="Id"
+                                      Style="{StaticResource sc_combo}"
+                                      Tag="sc_combo"
+                                      ToolTip="Switch active workspace"
+                                      SelectionChanged="OnWorkspaceSelectionChanged"/>
+                            <TextBox x:Name="txt_rename_workspace"
+                                     MinWidth="160"
+                                     MaxWidth="240"
+                                     Style="{StaticResource sc_input}"
+                                     Tag="sc_input"
+                                     Visibility="Collapsed"
+                                     KeyDown="OnRenameWorkspaceKeyDown"
+                                     LostKeyboardFocus="OnRenameWorkspaceLostFocus"/>
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="btn_dc_new_workspace"
+                                    Content="+ Workspace"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    ToolTip="Create a new workspace"
+                                    Click="OnNewWorkspaceClick"/>
+                            <Button x:Name="btn_dc_rename_workspace"
+                                    Content="Rename"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Rename active workspace"
+                                    Click="OnRenameWorkspaceClick"/>
+                            <Button x:Name="btn_dc_delete_workspace"
+                                    Content="Delete"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Delete active workspace"
+                                    Click="OnDeleteWorkspaceClick"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <Border Grid.Row="1" Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,10"/>
+
+                    <DockPanel Grid.Row="2" Margin="0,0,0,10" LastChildFill="False">
                         <TextBlock DockPanel.Dock="Left"
                                    Text="Pinned Document Groups"
                                    FontSize="15"
@@ -112,12 +168,12 @@
                     </DockPanel>
 
                     <!-- Group Tabs Strip -->
-                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,10">
+                    <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,10">
                         <StackPanel x:Name="sp_group_tabs" Orientation="Horizontal"/>
                     </ScrollViewer>
 
                     <!-- Add New Group Row -->
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" Margin="0,0,0,10">
                         <TextBox x:Name="txt_new_group_name"
                                  Width="180"
                                  Style="{StaticResource sc_input}"
@@ -138,7 +194,7 @@
                     </StackPanel>
 
                     <!-- Active Group Files -->
-                    <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="sp_pinned_files"/>
                     </ScrollViewer>
                 </Grid>

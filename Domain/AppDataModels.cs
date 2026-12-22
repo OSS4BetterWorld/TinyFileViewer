@@ -12,6 +12,13 @@ public sealed class PinnedDocumentGroup
     public List<string> FilePaths { get; set; } = [];
 }
 
+public sealed class Workspace
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Name { get; set; } = "Default Workspace";
+    public List<PinnedDocumentGroup> PinnedGroups { get; set; } = [];
+}
+
 public readonly record struct CsvCellCoord(int RowIndex, int ColumnIndex);
 
 public sealed class CsvHighlightData
@@ -29,6 +36,8 @@ public sealed class MarkdownHighlightData
 public sealed class AppDataState
 {
     public List<RecentDocumentEntry> RecentDocuments { get; set; } = [];
+    public List<Workspace> Workspaces { get; set; } = [];
+    public string? ActiveWorkspaceId { get; set; }
     public List<PinnedDocumentGroup> PinnedGroups { get; set; } = [];
     public Dictionary<string, CsvHighlightData> CsvHighlights { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, MarkdownHighlightData> MarkdownHighlights { get; set; } = new(StringComparer.OrdinalIgnoreCase);

@@ -46,7 +46,7 @@ public sealed class JsonAppDataStore : IAppDataStore
             {
                 if (!File.Exists(_storageFilePath))
                 {
-                    State = EnsureDefaultGroup(new AppDataState());
+                    State = EnsureDefaultWorkspace(new AppDataState());
                     return;
                 }
 
@@ -61,13 +61,14 @@ public sealed class JsonAppDataStore : IAppDataStore
                     loaded.MarkdownHighlights ?? [],
                     StringComparer.OrdinalIgnoreCase);
                 loaded.RecentDocuments ??= [];
+                loaded.Workspaces ??= [];
                 loaded.PinnedGroups ??= [];
 
-                State = EnsureDefaultGroup(loaded);
+                State = EnsureDefaultWorkspace(loaded);
             }
             catch
             {
-                State = EnsureDefaultGroup(new AppDataState());
+                State = EnsureDefaultWorkspace(new AppDataState());
             }
         }
     }
@@ -124,34 +125,138 @@ public sealed class JsonAppDataStore : IAppDataStore
         Save();
     }
 
+    public Workspace GetActiveWorkspace()
+    {
+        lock (_sync)
+        {
+            EnsureDefaultWorkspace(State);
+            return GetActiveWorkspaceUnsafe();
+        }
+    }
+
+    public void SetActiveWorkspace(string workspaceId)
+    {
+        bool changed = false;
+        lock (_sync)
+        {
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            if (ws is not null && !string.Equals(State.ActiveWorkspaceId, ws.Id, StringComparison.Ordinal))
+            {
+                State.ActiveWorkspaceId = ws.Id;
+                changed = true;
+            }
+        }
+        if (changed) Save();
+    }
+
+    public Workspace CreateWorkspace(string name)
+    {
+        Workspace created;
+        lock (_sync)
+        {
+            EnsureDefaultWorkspace(State);
+            string cleanName = string.IsNullOrWhiteSpace(name)
+                ? $"Workspace {State.Workspaces.Count + 1}"
+                : name.Trim();
+
+            created = new Workspace
+            {
+                Name = cleanName,
+                PinnedGroups =
+                [
+                    new PinnedDocumentGroup
+                    {
+                        Name = "Pinned Group",
+                        FilePaths = []
+                    }
+                ]
+            };
+
+            State.Workspaces.Add(created);
+            State.ActiveWorkspaceId = created.Id;
+        }
+        Save();
+        return created;
+    }
+
+    public void RenameWorkspace(string workspaceId, string newName)
+    {
+        if (string.IsNullOrWhiteSpace(newName)) return;
+        bool updated = false;
+        lock (_sync)
+        {
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            if (ws is not null)
+            {
+                ws.Name = newName.Trim();
+                updated = true;
+            }
+        }
+        if (updated) Save();
+    }
+
+    public void DeleteWorkspace(string workspaceId)
+    {
+        bool removed = false;
+        lock (_sync)
+        {
+            if (State.Workspaces.Count <= 1) return;
+            int count = State.Workspaces.RemoveAll(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            if (count > 0)
+            {
+                removed = true;
+                if (!State.Workspaces.Any(w => string.Equals(w.Id, State.ActiveWorkspaceId, StringComparison.Ordinal)))
+                {
+                    State.ActiveWorkspaceId = State.Workspaces[0].Id;
+                }
+            }
+        }
+        if (removed) Save();
+    }
+
     public PinnedDocumentGroup CreatePinnedGroup(string name)
+        => CreatePinnedGroup(GetActiveWorkspace().Id, name);
+
+    public PinnedDocumentGroup CreatePinnedGroup(string workspaceId, string name)
     {
         string cleanName = string.IsNullOrWhiteSpace(name) ? "New Group" : name.Trim();
         var group = new PinnedDocumentGroup { Name = cleanName };
         lock (_sync)
         {
-            State.PinnedGroups.Add(group);
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal))
+                ?? throw new ArgumentException($"Workspace '{workspaceId}' not found.", nameof(workspaceId));
+            ws.PinnedGroups.Add(group);
         }
         Save();
         return group;
     }
 
     public void DeletePinnedGroup(string groupId)
+        => DeletePinnedGroup(GetActiveWorkspace().Id, groupId);
+
+    public void DeletePinnedGroup(string workspaceId, string groupId)
     {
+        bool removed = false;
         lock (_sync)
         {
-            State.PinnedGroups.RemoveAll(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            if (ws is null || ws.PinnedGroups.Count <= 1) return;
+            removed = ws.PinnedGroups.RemoveAll(g => string.Equals(g.Id, groupId, StringComparison.Ordinal)) > 0;
         }
-        Save();
+        if (removed) Save();
     }
 
     public void RenamePinnedGroup(string groupId, string newName)
+        => RenamePinnedGroup(GetActiveWorkspace().Id, groupId, newName);
+
+    public void RenamePinnedGroup(string workspaceId, string groupId, string newName)
     {
         if (string.IsNullOrWhiteSpace(newName)) return;
         bool updated = false;
         lock (_sync)
         {
-            var group = State.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
             if (group is not null)
             {
                 group.Name = newName.Trim();
@@ -162,29 +267,43 @@ public sealed class JsonAppDataStore : IAppDataStore
     }
 
     public void PinFileToGroup(string groupId, string filePath)
+        => PinFileToGroup(GetActiveWorkspace().Id, groupId, filePath);
+
+    public void PinFileToGroup(string workspaceId, string groupId, string filePath)
     {
         string normalized = NormalizePath(filePath);
+        bool updated = false;
         lock (_sync)
         {
-            var group = State.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
             if (group is null) return;
             if (!group.FilePaths.Any(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)))
             {
                 group.FilePaths.Add(normalized);
+                updated = true;
             }
         }
-        Save();
+        if (updated) Save();
     }
 
     public void UnpinFileFromGroup(string groupId, string filePath)
+        => UnpinFileFromGroup(GetActiveWorkspace().Id, groupId, filePath);
+
+    public void UnpinFileFromGroup(string workspaceId, string groupId, string filePath)
     {
         string normalized = NormalizePath(filePath);
+        bool updated = false;
         lock (_sync)
         {
-            var group = State.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
-            group?.FilePaths.RemoveAll(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase));
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            if (group is not null)
+            {
+                updated = group.FilePaths.RemoveAll(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)) > 0;
+            }
         }
-        Save();
+        if (updated) Save();
     }
 
     public CsvHighlightData GetCsvHighlights(string filePath)
@@ -263,18 +382,58 @@ public sealed class JsonAppDataStore : IAppDataStore
         Save();
     }
 
-    private static AppDataState EnsureDefaultGroup(AppDataState state)
+    private Workspace GetActiveWorkspaceUnsafe()
     {
-        if (state.PinnedGroups.Count == 0)
+        return State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, State.ActiveWorkspaceId, StringComparison.Ordinal))
+            ?? State.Workspaces[0];
+    }
+
+    private static AppDataState EnsureDefaultWorkspace(AppDataState state)
+    {
+        if (state.Workspaces.Count == 0)
         {
-            state.PinnedGroups.Add(new PinnedDocumentGroup
+            var migratedGroups = state.PinnedGroups.Count > 0
+                ? [.. state.PinnedGroups]
+                : new List<PinnedDocumentGroup>();
+            state.PinnedGroups.Clear();
+
+            state.Workspaces.Add(new Workspace
             {
                 Id = "default",
-                Name = "Pinned Workspace",
+                Name = "Default Workspace",
+                PinnedGroups = migratedGroups
+            });
+        }
+
+        foreach (var ws in state.Workspaces)
+        {
+            ws.PinnedGroups ??= [];
+            foreach (var g in ws.PinnedGroups)
+            {
+                g.FilePaths ??= [];
+            }
+            EnsureDefaultGroup(ws);
+        }
+
+        if (!state.Workspaces.Any(w => string.Equals(w.Id, state.ActiveWorkspaceId, StringComparison.Ordinal)))
+        {
+            state.ActiveWorkspaceId = state.Workspaces[0].Id;
+        }
+
+        return state;
+    }
+
+    private static void EnsureDefaultGroup(Workspace workspace)
+    {
+        if (workspace.PinnedGroups.Count == 0)
+        {
+            workspace.PinnedGroups.Add(new PinnedDocumentGroup
+            {
+                Id = workspace.Id == "default" ? "default" : Guid.NewGuid().ToString("N"),
+                Name = "Pinned Group",
                 FilePaths = []
             });
         }
-        return state;
     }
 
     private static string NormalizePath(string filePath) => Path.GetFullPath(filePath);

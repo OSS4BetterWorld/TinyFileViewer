@@ -16,6 +16,9 @@ public partial class DocumentCenterControl : UserControl
     private string? _activeGroupId;
     private string? _renamingGroupId;
     private bool _isHandlingRenameCommit;
+    private bool _isUpdatingWorkspaces;
+    private bool _isRenamingWorkspace;
+    private bool _isHandlingWorkspaceRenameCommit;
 
     public event EventHandler<string>? OpenFileRequested;
     public event EventHandler<IReadOnlyList<string>>? OpenMultipleFilesRequested;
@@ -33,7 +36,7 @@ public partial class DocumentCenterControl : UserControl
     {
         _appData = appData;
         _fileTypeDetector = fileTypeDetector;
-        _activeGroupId ??= _appData.State.PinnedGroups.FirstOrDefault()?.Id;
+        _activeGroupId ??= _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
         Refresh();
     }
 
@@ -41,15 +44,42 @@ public partial class DocumentCenterControl : UserControl
     {
         if (_appData is null) return;
 
-        var groups = _appData.State.PinnedGroups;
+        var workspace = _appData.GetActiveWorkspace();
+        var groups = workspace.PinnedGroups;
         if (_activeGroupId is null || !groups.Any(g => g.Id == _activeGroupId))
         {
             _activeGroupId = groups.FirstOrDefault()?.Id;
         }
 
+        RenderWorkspaces();
         RenderRecentList();
         RenderGroupTabs();
         RenderPinnedFiles();
+    }
+
+    private void RenderWorkspaces()
+    {
+        if (_appData is null) return;
+
+        var activeWorkspace = _appData.GetActiveWorkspace();
+        _isUpdatingWorkspaces = true;
+        try
+        {
+            cmb_workspace_selector.ItemsSource = _appData.State.Workspaces.ToList();
+            cmb_workspace_selector.SelectedValue = activeWorkspace.Id;
+        }
+        finally
+        {
+            _isUpdatingWorkspaces = false;
+        }
+
+        bool canDeleteWorkspace = _appData.State.Workspaces.Count > 1;
+        btn_dc_delete_workspace.IsEnabled = canDeleteWorkspace && !_isRenamingWorkspace;
+        btn_dc_rename_workspace.IsEnabled = !_isRenamingWorkspace;
+        btn_dc_new_workspace.IsEnabled = !_isRenamingWorkspace;
+
+        cmb_workspace_selector.Visibility = _isRenamingWorkspace ? Visibility.Collapsed : Visibility.Visible;
+        txt_rename_workspace.Visibility = _isRenamingWorkspace ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RenderRecentList()
@@ -172,9 +202,10 @@ public partial class DocumentCenterControl : UserControl
         sp_group_tabs.Children.Clear();
         if (_appData is null) return;
 
-        bool canDelete = _appData.State.PinnedGroups.Count > 1;
+        var groups = _appData.GetActiveWorkspace().PinnedGroups;
+        bool canDelete = groups.Count > 1;
 
-        foreach (var group in _appData.State.PinnedGroups)
+        foreach (var group in groups)
         {
             string id = group.Id;
             if (string.Equals(id, _renamingGroupId, StringComparison.Ordinal))
@@ -250,7 +281,7 @@ public partial class DocumentCenterControl : UserControl
             sp_group_tabs.Children.Add(btn);
         }
 
-        btn_dc_rename_group.IsEnabled = _activeGroupId is not null && _appData.State.PinnedGroups.Count > 0;
+        btn_dc_rename_group.IsEnabled = _activeGroupId is not null && groups.Count > 0;
         btn_dc_delete_group.IsEnabled = canDelete;
     }
 
@@ -259,7 +290,7 @@ public partial class DocumentCenterControl : UserControl
         sp_pinned_files.Children.Clear();
         if (_appData is null || _activeGroupId is null) return;
 
-        var group = _appData.State.PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
+        var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
         if (group is null) return;
 
         string filter = txt_dc_filter.Text.Trim();
@@ -376,16 +407,131 @@ public partial class DocumentCenterControl : UserControl
         StatusChanged?.Invoke(this, "Cleared recent documents");
     }
 
+    private void OnWorkspaceSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingWorkspaces || _appData is null) return;
+        if (cmb_workspace_selector.SelectedValue is not string workspaceId) return;
+
+        _appData.SetActiveWorkspace(workspaceId);
+        _renamingGroupId = null;
+        _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+        Refresh();
+        StatusChanged?.Invoke(this, $"Switched to workspace '{_appData.GetActiveWorkspace().Name}'");
+    }
+
+    private void OnNewWorkspaceClick(object sender, RoutedEventArgs e)
+    {
+        if (_appData is null) return;
+        var created = _appData.CreateWorkspace(string.Empty);
+        _renamingGroupId = null;
+        _activeGroupId = created.PinnedGroups.FirstOrDefault()?.Id;
+        Refresh();
+        StatusChanged?.Invoke(this, $"Created workspace '{created.Name}'");
+        BeginRenameWorkspace();
+    }
+
+    private void OnRenameWorkspaceClick(object sender, RoutedEventArgs e)
+    {
+        BeginRenameWorkspace();
+    }
+
+    private void BeginRenameWorkspace()
+    {
+        if (_appData is null) return;
+        var active = _appData.GetActiveWorkspace();
+        _isRenamingWorkspace = true;
+        txt_rename_workspace.Text = active.Name;
+        RenderWorkspaces();
+        txt_rename_workspace.Focus();
+        txt_rename_workspace.SelectAll();
+    }
+
+    private void OnRenameWorkspaceKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CommitRenameWorkspace();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CancelRenameWorkspace();
+        }
+    }
+
+    private void OnRenameWorkspaceLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_isRenamingWorkspace)
+        {
+            CommitRenameWorkspace();
+        }
+    }
+
+    private void CommitRenameWorkspace()
+    {
+        if (_isHandlingWorkspaceRenameCommit) return;
+        _isHandlingWorkspaceRenameCommit = true;
+        try
+        {
+            _isRenamingWorkspace = false;
+            if (_appData is not null)
+            {
+                var active = _appData.GetActiveWorkspace();
+                string trimmed = txt_rename_workspace.Text.Trim();
+                if (!string.IsNullOrWhiteSpace(trimmed) &&
+                    !string.Equals(trimmed, active.Name, StringComparison.Ordinal))
+                {
+                    _appData.RenameWorkspace(active.Id, trimmed);
+                    StatusChanged?.Invoke(this, $"Renamed workspace to '{trimmed}'");
+                }
+            }
+            RenderWorkspaces();
+        }
+        finally
+        {
+            _isHandlingWorkspaceRenameCommit = false;
+        }
+    }
+
+    private void CancelRenameWorkspace()
+    {
+        if (_isHandlingWorkspaceRenameCommit) return;
+        _isHandlingWorkspaceRenameCommit = true;
+        try
+        {
+            _isRenamingWorkspace = false;
+            RenderWorkspaces();
+        }
+        finally
+        {
+            _isHandlingWorkspaceRenameCommit = false;
+        }
+    }
+
+    private void OnDeleteWorkspaceClick(object sender, RoutedEventArgs e)
+    {
+        if (_appData is null || _appData.State.Workspaces.Count <= 1) return;
+        var active = _appData.GetActiveWorkspace();
+        _renamingGroupId = null;
+        _isRenamingWorkspace = false;
+        _appData.DeleteWorkspace(active.Id);
+        _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+        Refresh();
+        StatusChanged?.Invoke(this, $"Deleted workspace '{active.Name}'");
+    }
+
     private void OnAddGroupClick(object sender, RoutedEventArgs e)
     {
         if (_appData is null) return;
+        var workspace = _appData.GetActiveWorkspace();
         string name = txt_new_group_name.Text.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
-            name = $"Group {_appData.State.PinnedGroups.Count + 1}";
+            name = $"Group {workspace.PinnedGroups.Count + 1}";
         }
 
-        var created = _appData.CreatePinnedGroup(name);
+        var created = _appData.CreatePinnedGroup(workspace.Id, name);
         txt_new_group_name.Clear();
         _activeGroupId = created.Id;
         Refresh();
@@ -400,7 +546,8 @@ public partial class DocumentCenterControl : UserControl
     private void BeginRenameGroup(string? groupId)
     {
         if (_appData is null || string.IsNullOrEmpty(groupId)) return;
-        if (!_appData.State.PinnedGroups.Any(g => string.Equals(g.Id, groupId, StringComparison.Ordinal))) return;
+        var workspace = _appData.GetActiveWorkspace();
+        if (!workspace.PinnedGroups.Any(g => string.Equals(g.Id, groupId, StringComparison.Ordinal))) return;
 
         _activeGroupId = groupId;
         _renamingGroupId = groupId;
@@ -454,12 +601,14 @@ public partial class DocumentCenterControl : UserControl
 
     private void DeleteGroupById(string groupId)
     {
-        if (_appData is null || _appData.State.PinnedGroups.Count <= 1) return;
+        if (_appData is null) return;
+        var workspace = _appData.GetActiveWorkspace();
+        if (workspace.PinnedGroups.Count <= 1) return;
         _renamingGroupId = null;
-        _appData.DeletePinnedGroup(groupId);
+        _appData.DeletePinnedGroup(workspace.Id, groupId);
         if (string.Equals(_activeGroupId, groupId, StringComparison.Ordinal))
         {
-            _activeGroupId = _appData.State.PinnedGroups.FirstOrDefault()?.Id;
+            _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
         }
         Refresh();
         StatusChanged?.Invoke(this, "Deleted pinned group");
@@ -468,7 +617,7 @@ public partial class DocumentCenterControl : UserControl
     private void OnOpenGroupAsTabsClick(object sender, RoutedEventArgs e)
     {
         if (_appData is null || _activeGroupId is null) return;
-        var group = _appData.State.PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
+        var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
         if (group is null || group.FilePaths.Count == 0) return;
 
         OpenMultipleFilesRequested?.Invoke(this, group.FilePaths.ToList());

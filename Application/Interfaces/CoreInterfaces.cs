@@ -78,11 +78,22 @@ public interface IAppDataStore
     void RemoveRecentDocument(string filePath);
     void ClearRecentDocuments();
 
+    Workspace GetActiveWorkspace();
+    void SetActiveWorkspace(string workspaceId);
+    Workspace CreateWorkspace(string name);
+    void RenameWorkspace(string workspaceId, string newName);
+    void DeleteWorkspace(string workspaceId);
+
     PinnedDocumentGroup CreatePinnedGroup(string name);
+    PinnedDocumentGroup CreatePinnedGroup(string workspaceId, string name);
     void DeletePinnedGroup(string groupId);
+    void DeletePinnedGroup(string workspaceId, string groupId);
     void RenamePinnedGroup(string groupId, string newName);
+    void RenamePinnedGroup(string workspaceId, string groupId, string newName);
     void PinFileToGroup(string groupId, string filePath);
+    void PinFileToGroup(string workspaceId, string groupId, string filePath);
     void UnpinFileFromGroup(string groupId, string filePath);
+    void UnpinFileFromGroup(string workspaceId, string groupId, string filePath);
 
     CsvHighlightData GetCsvHighlights(string filePath);
     void SaveCsvHighlights(string filePath, CsvHighlightData data);
