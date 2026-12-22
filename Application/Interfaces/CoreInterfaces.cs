@@ -1,0 +1,57 @@
+using TinyFileViewer.Domain;
+
+namespace TinyFileViewer.Application.Interfaces;
+
+public interface IPageCache<TKey, TValue> where TKey : notnull
+{
+    bool TryGet(TKey key, out TValue? value);
+    void Set(TKey key, TValue value);
+    void Clear();
+    CacheStats GetStats();
+}
+
+public interface ILineIndexedFileSource : IDisposable
+{
+    string FilePath { get; }
+    string EncodingName { get; }
+    long SizeBytes { get; }
+    int LineCount { get; }
+
+    TextLine GetLine(int oneBasedLineNumber);
+    IReadOnlyList<TextLine> GetLines(int startOneBasedLine, int count);
+    Task<string> GetFullTextAsync(CancellationToken cancellationToken = default);
+    Task<string> GetRangeTextAsync(TextSelectionRange range, CancellationToken cancellationToken = default);
+    CacheStats GetCacheStats();
+}
+
+public interface ICsvParser
+{
+    char DetectDelimiter(string sampleLine);
+    IReadOnlyList<string> ParseLine(string line, char delimiter);
+    string FormatRows(IEnumerable<IReadOnlyList<string>> rows, char delimiter);
+}
+
+public interface IMarkdownParser
+{
+    MarkdownDocument Parse(string markdown);
+}
+
+public interface IFileTypeDetector
+{
+    FileKind Detect(string filePath);
+}
+
+public interface IClipboardService
+{
+    void SetText(string text);
+    void SetImage(object bitmapSource);
+}
+
+public interface IThemeManager
+{
+    IReadOnlyList<ThemeInfo> AvailableThemes { get; }
+    ThemeInfo CurrentTheme { get; }
+    event EventHandler<ThemeInfo>? ThemeChanged;
+    void ApplyTheme(string themeName);
+    ThemeInfo RegisterCustomTheme(string name, string displayName, string xamlFilePath);
+}
