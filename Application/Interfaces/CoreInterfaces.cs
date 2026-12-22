@@ -94,6 +94,10 @@ public interface IAppDataStore
     void PinFileToGroup(string workspaceId, string groupId, string filePath);
     void UnpinFileFromGroup(string groupId, string filePath);
     void UnpinFileFromGroup(string workspaceId, string groupId, string filePath);
+    string? GetPinnedFileHighlightColor(string groupId, string filePath);
+    string? GetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath);
+    void SetPinnedFileHighlightColor(string groupId, string filePath, string? colorHex);
+    void SetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath, string? colorHex);
 
     CsvHighlightData GetCsvHighlights(string filePath);
     void SaveCsvHighlights(string filePath, CsvHighlightData data);

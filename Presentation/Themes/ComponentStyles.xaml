@@ -42,6 +42,40 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 
+    <!-- sc_color_btn: Compact color highlight trigger button for pinned files -->
+    <Style x:Key="sc_color_btn" TargetType="Button" BasedOn="{StaticResource sc_btn}">
+        <Setter Property="Padding" Value="6,3"/>
+        <Setter Property="MinWidth" Value="26"/>
+        <Setter Property="MinHeight" Value="24"/>
+    </Style>
+
+    <!-- sc_color_swatch: Circular color swatch button inside highlight color picker -->
+    <Style x:Key="sc_color_swatch" TargetType="Button">
+        <Setter Property="Width" Value="22"/>
+        <Setter Property="Height" Value="22"/>
+        <Setter Property="Margin" Value="0,0,6,0"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="swatch_bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="11"
+                            SnapsToDevicePixels="True"/>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="swatch_bd" Property="BorderBrush" Value="{DynamicResource TextPrimaryBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- sc_toggle_btn: ToggleButton (e.g., Click to Copy, Pan) -->
     <Style x:Key="sc_toggle_btn" TargetType="ToggleButton">
         <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}"/>

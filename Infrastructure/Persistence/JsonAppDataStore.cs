@@ -300,7 +300,58 @@ public sealed class JsonAppDataStore : IAppDataStore
             var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
             if (group is not null)
             {
-                updated = group.FilePaths.RemoveAll(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)) > 0;
+                bool removedPath = group.FilePaths.RemoveAll(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)) > 0;
+                bool removedColor = group.FileHighlightColors.Remove(normalized);
+                updated = removedPath || removedColor;
+            }
+        }
+        if (updated) Save();
+    }
+
+    public string? GetPinnedFileHighlightColor(string groupId, string filePath)
+        => GetPinnedFileHighlightColor(GetActiveWorkspace().Id, groupId, filePath);
+
+    public string? GetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath)
+    {
+        string normalized = NormalizePath(filePath);
+        lock (_sync)
+        {
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            if (group is null) return null;
+            return group.FileHighlightColors.TryGetValue(normalized, out string? hex) ? hex : null;
+        }
+    }
+
+    public void SetPinnedFileHighlightColor(string groupId, string filePath, string? colorHex)
+        => SetPinnedFileHighlightColor(GetActiveWorkspace().Id, groupId, filePath, colorHex);
+
+    public void SetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath, string? colorHex)
+    {
+        string normalized = NormalizePath(filePath);
+        bool clearRequested = string.IsNullOrWhiteSpace(colorHex);
+        string? canonicalHex = clearRequested ? null : PinnedFileHighlightPalette.NormalizeHex(colorHex);
+        if (!clearRequested && canonicalHex is null) return;
+
+        bool updated = false;
+        lock (_sync)
+        {
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            if (group is null) return;
+
+            if (clearRequested)
+            {
+                updated = group.FileHighlightColors.Remove(normalized);
+            }
+            else if (group.FilePaths.Any(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!group.FileHighlightColors.TryGetValue(normalized, out string? existing) ||
+                    !string.Equals(existing, canonicalHex, StringComparison.OrdinalIgnoreCase))
+                {
+                    group.FileHighlightColors[normalized] = canonicalHex!;
+                    updated = true;
+                }
             }
         }
         if (updated) Save();
@@ -411,6 +462,9 @@ public sealed class JsonAppDataStore : IAppDataStore
             foreach (var g in ws.PinnedGroups)
             {
                 g.FilePaths ??= [];
+                g.FileHighlightColors = new Dictionary<string, string>(
+                    g.FileHighlightColors ?? [],
+                    StringComparer.OrdinalIgnoreCase);
             }
             EnsureDefaultGroup(ws);
         }

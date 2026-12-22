@@ -7,7 +7,7 @@
 ## Scenario Steps
 
 ### 1. Create a New Workspace
-1. Click `+ Workspace` (`btn_dc_new_workspace`) in the Pinned Document Groups card.
+1. Click `+` (`btn_ws_new`) in the Workspace picker (`ctrl_workspace_picker`) on the app top bar.
 2. Observe `cmb_workspace_selector` switches to `txt_rename_workspace` focused and selected.
 3. Type `Client Alpha` and press `Enter`.
 4. **Expected**:
@@ -31,9 +31,9 @@
    - `sp_group_tabs` restores `Client Alpha`'s pinned groups and their pinned files.
 
 ### 4. Rename & Delete Workspace
-1. Click `Rename` (`btn_dc_rename_workspace`), type `Client Alpha v2`, and press `Enter`.
+1. Click `Rename` (`btn_ws_rename`), type `Client Alpha v2`, and press `Enter`.
 2. **Expected**: Workspace name updates to `Client Alpha v2` and persists across app restart.
-3. Click `Delete` (`btn_dc_delete_workspace`).
+3. Click `×` (`btn_ws_delete`).
 4. **Expected**:
    - `Client Alpha v2` is removed and `Default Workspace` becomes active.
-   - `btn_dc_delete_workspace` is disabled when only 1 workspace remains.
+   - `btn_ws_delete` is disabled when only 1 workspace remains.

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -16,13 +17,10 @@ public partial class DocumentCenterControl : UserControl
     private string? _activeGroupId;
     private string? _renamingGroupId;
     private bool _isHandlingRenameCommit;
-    private bool _isUpdatingWorkspaces;
-    private bool _isRenamingWorkspace;
-    private bool _isHandlingWorkspaceRenameCommit;
+    private Popup? _activeColorPickerPopup;
 
     public event EventHandler<string>? OpenFileRequested;
     public event EventHandler<IReadOnlyList<string>>? OpenMultipleFilesRequested;
-    public event EventHandler? BrowseOpenFileRequested;
     public event EventHandler<string>? StatusChanged;
 
     public string? ActiveGroupId => _activeGroupId;
@@ -40,6 +38,15 @@ public partial class DocumentCenterControl : UserControl
         Refresh();
     }
 
+    public void OnWorkspaceChanged()
+    {
+        if (_appData is null) return;
+        CloseColorPickerPopup();
+        _renamingGroupId = null;
+        _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+        Refresh();
+    }
+
     public void Refresh()
     {
         if (_appData is null) return;
@@ -51,35 +58,9 @@ public partial class DocumentCenterControl : UserControl
             _activeGroupId = groups.FirstOrDefault()?.Id;
         }
 
-        RenderWorkspaces();
         RenderRecentList();
         RenderGroupTabs();
         RenderPinnedFiles();
-    }
-
-    private void RenderWorkspaces()
-    {
-        if (_appData is null) return;
-
-        var activeWorkspace = _appData.GetActiveWorkspace();
-        _isUpdatingWorkspaces = true;
-        try
-        {
-            cmb_workspace_selector.ItemsSource = _appData.State.Workspaces.ToList();
-            cmb_workspace_selector.SelectedValue = activeWorkspace.Id;
-        }
-        finally
-        {
-            _isUpdatingWorkspaces = false;
-        }
-
-        bool canDeleteWorkspace = _appData.State.Workspaces.Count > 1;
-        btn_dc_delete_workspace.IsEnabled = canDeleteWorkspace && !_isRenamingWorkspace;
-        btn_dc_rename_workspace.IsEnabled = !_isRenamingWorkspace;
-        btn_dc_new_workspace.IsEnabled = !_isRenamingWorkspace;
-
-        cmb_workspace_selector.Visibility = _isRenamingWorkspace ? Visibility.Collapsed : Visibility.Visible;
-        txt_rename_workspace.Visibility = _isRenamingWorkspace ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RenderRecentList()
@@ -96,14 +77,15 @@ public partial class DocumentCenterControl : UserControl
 
         if (recents.Count == 0)
         {
-            sp_recent_list.Children.Add(new TextBlock
+            var emptyText = new TextBlock
             {
-                Text = "No recent documents yet. Click 'Open File...' or drag & drop a file.",
-                Foreground = (Brush)FindResource("TextMutedBrush"),
+                Text = "No recent documents yet. Click 'Open File...' in the top bar or drag & drop a file.",
                 FontSize = 12,
                 Margin = new Thickness(4, 12, 4, 4),
                 TextWrapping = TextWrapping.Wrap
-            });
+            };
+            emptyText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            sp_recent_list.Children.Add(emptyText);
             return;
         }
 
@@ -120,7 +102,8 @@ public partial class DocumentCenterControl : UserControl
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 6),
-            BorderThickness = new Thickness(1)
+            BorderThickness = new Thickness(1),
+            Tag = "sc_recent_row"
         };
         border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
         border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
@@ -130,10 +113,10 @@ public partial class DocumentCenterControl : UserControl
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(actions, Dock.Right);
 
-        var btnOpen = new Button { Content = "Open", Style = (Style)FindResource("sc_btn_primary"), Padding = new Thickness(8, 3, 8, 3) };
+        var btnOpen = new Button { Content = "Open", Style = (Style)FindResource("sc_btn_primary"), Tag = "sc_btn_primary", Padding = new Thickness(8, 3, 8, 3) };
         btnOpen.Click += (_, _) => OpenFileRequested?.Invoke(this, entry.FilePath);
 
-        var btnPin = new Button { Content = "Pin", Style = (Style)FindResource("sc_btn"), Padding = new Thickness(8, 3, 8, 3), ToolTip = "Pin to active group" };
+        var btnPin = new Button { Content = "Pin", Style = (Style)FindResource("sc_btn"), Tag = "sc_btn", Padding = new Thickness(8, 3, 8, 3), ToolTip = "Pin to active group" };
         btnPin.Click += (_, _) =>
         {
             if (_appData is null || _activeGroupId is null) return;
@@ -142,7 +125,7 @@ public partial class DocumentCenterControl : UserControl
             StatusChanged?.Invoke(this, $"Pinned {Path.GetFileName(entry.FilePath)}");
         };
 
-        var btnRemove = new Button { Content = "×", Style = (Style)FindResource("sc_btn"), Padding = new Thickness(7, 3, 7, 3), ToolTip = "Remove from recent" };
+        var btnRemove = new Button { Content = "×", Style = (Style)FindResource("sc_btn"), Tag = "sc_btn", Padding = new Thickness(7, 3, 7, 3), ToolTip = "Remove from recent" };
         btnRemove.Click += (_, _) =>
         {
             _appData?.RemoveRecentDocument(entry.FilePath);
@@ -157,6 +140,7 @@ public partial class DocumentCenterControl : UserControl
         var badge = new Border
         {
             Style = (Style)FindResource("sc_badge"),
+            Tag = "sc_badge",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0)
         };
@@ -287,6 +271,7 @@ public partial class DocumentCenterControl : UserControl
 
     private void RenderPinnedFiles()
     {
+        CloseColorPickerPopup();
         sp_pinned_files.Children.Clear();
         if (_appData is null || _activeGroupId is null) return;
 
@@ -304,14 +289,15 @@ public partial class DocumentCenterControl : UserControl
 
         if (files.Count == 0)
         {
-            sp_pinned_files.Children.Add(new TextBlock
+            var emptyText = new TextBlock
             {
                 Text = "No pinned files in this group. Click 'Pin' on a recent file or '+ Pin File to Group'.",
-                Foreground = (Brush)FindResource("TextMutedBrush"),
                 FontSize = 12,
                 Margin = new Thickness(4, 12, 4, 4),
                 TextWrapping = TextWrapping.Wrap
-            });
+            };
+            emptyText.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            sp_pinned_files.Children.Add(emptyText);
             return;
         }
 
@@ -323,31 +309,77 @@ public partial class DocumentCenterControl : UserControl
 
     private UIElement BuildPinnedRow(string groupId, string filePath)
     {
+        string? highlightHex = _appData?.GetPinnedFileHighlightColor(groupId, filePath);
+        Color? highlightColor = TryParseHexColor(highlightHex);
+
         var border = new Border
         {
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 6),
-            BorderThickness = new Thickness(1)
+            Tag = "sc_pinned_row"
         };
-        border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
-        border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+        if (highlightColor.HasValue)
+        {
+            Color c = highlightColor.Value;
+            border.Background = new SolidColorBrush(Color.FromArgb(46, c.R, c.G, c.B));
+            border.BorderBrush = new SolidColorBrush(Color.FromArgb(215, c.R, c.G, c.B));
+            border.BorderThickness = new Thickness(4, 1, 1, 1);
+        }
+        else
+        {
+            border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
+            border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+            border.BorderThickness = new Thickness(1);
+        }
 
         var dock = new DockPanel { LastChildFill = true };
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(actions, Dock.Right);
 
-        var btnOpen = new Button { Content = "Open", Style = (Style)FindResource("sc_btn_primary"), Padding = new Thickness(8, 3, 8, 3) };
+        var colorDot = new Border
+        {
+            Width = 12,
+            Height = 12,
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1.5)
+        };
+        if (highlightColor.HasValue)
+        {
+            colorDot.Background = new SolidColorBrush(highlightColor.Value);
+            colorDot.BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255));
+        }
+        else
+        {
+            colorDot.Background = Brushes.Transparent;
+            colorDot.SetResourceReference(Border.BorderBrushProperty, "TextMutedBrush");
+        }
+
+        var btnColor = new Button
+        {
+            Content = colorDot,
+            Style = (Style)FindResource("sc_color_btn"),
+            Tag = "sc_color_btn",
+            Margin = new Thickness(0, 0, 4, 0),
+            ToolTip = highlightColor.HasValue
+                ? $"Highlight: {PinnedFileHighlightPalette.GetDisplayName(highlightHex)} (click to change)"
+                : "Set highlight color"
+        };
+        btnColor.Click += (_, _) => OpenHighlightColorPicker(btnColor, groupId, filePath, highlightHex);
+
+        var btnOpen = new Button { Content = "Open", Style = (Style)FindResource("sc_btn_primary"), Tag = "sc_btn_primary", Padding = new Thickness(8, 3, 8, 3) };
         btnOpen.Click += (_, _) => OpenFileRequested?.Invoke(this, filePath);
 
-        var btnUnpin = new Button { Content = "Unpin", Style = (Style)FindResource("sc_btn"), Padding = new Thickness(8, 3, 8, 3) };
+        var btnUnpin = new Button { Content = "Unpin", Style = (Style)FindResource("sc_btn"), Tag = "sc_btn", Padding = new Thickness(8, 3, 8, 3) };
         btnUnpin.Click += (_, _) =>
         {
             _appData?.UnpinFileFromGroup(groupId, filePath);
             Refresh();
         };
 
+        actions.Children.Add(btnColor);
         actions.Children.Add(btnOpen);
         actions.Children.Add(btnUnpin);
         dock.Children.Add(actions);
@@ -356,6 +388,7 @@ public partial class DocumentCenterControl : UserControl
         var badge = new Border
         {
             Style = (Style)FindResource("sc_badge"),
+            Tag = "sc_badge",
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 8, 0)
         };
@@ -392,133 +425,243 @@ public partial class DocumentCenterControl : UserControl
         info.Children.Add(pathText);
         dock.Children.Add(info);
 
+        border.ContextMenu = BuildPinnedRowContextMenu(groupId, filePath, highlightHex);
         border.Child = dock;
         return border;
     }
 
-    private void OnFilterTextChanged(object sender, TextChangedEventArgs e) => Refresh();
+    private ContextMenu BuildPinnedRowContextMenu(string groupId, string filePath, string? currentHex)
+    {
+        var menu = new ContextMenu();
+        var highlightMenu = new MenuItem { Header = "Highlight Color" };
 
-    private void OnOpenFileClick(object sender, RoutedEventArgs e) => BrowseOpenFileRequested?.Invoke(this, EventArgs.Empty);
+        foreach (var preset in PinnedFileHighlightPalette.Presets)
+        {
+            var swatchIcon = new Border
+            {
+                Width = 12,
+                Height = 12,
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(TryParseHexColor(preset.Hex) ?? Colors.Transparent)
+            };
+            var item = new MenuItem
+            {
+                Header = preset.Name,
+                Icon = swatchIcon,
+                IsChecked = string.Equals(currentHex, preset.Hex, StringComparison.OrdinalIgnoreCase)
+            };
+            string hex = preset.Hex;
+            item.Click += (_, _) => ApplyPinnedFileHighlight(groupId, filePath, hex);
+            highlightMenu.Items.Add(item);
+        }
+
+        highlightMenu.Items.Add(new Separator());
+        var clearItem = new MenuItem
+        {
+            Header = "Clear Highlight",
+            IsEnabled = !string.IsNullOrWhiteSpace(currentHex)
+        };
+        clearItem.Click += (_, _) => ApplyPinnedFileHighlight(groupId, filePath, null);
+        highlightMenu.Items.Add(clearItem);
+
+        menu.Items.Add(highlightMenu);
+        return menu;
+    }
+
+    private void OpenHighlightColorPicker(UIElement anchor, string groupId, string filePath, string? currentHex)
+    {
+        CloseColorPickerPopup();
+
+        var container = new Border
+        {
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10),
+            Tag = "sc_color_picker_popup"
+        };
+        container.SetResourceReference(Border.BackgroundProperty, "BgSecondaryBrush");
+        container.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+        var root = new StackPanel { Orientation = Orientation.Vertical };
+
+        var header = new TextBlock
+        {
+            Text = "Highlight Color",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        header.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
+        root.Children.Add(header);
+
+        var swatchRow = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var preset in PinnedFileHighlightPalette.Presets)
+        {
+            Color presetColor = TryParseHexColor(preset.Hex) ?? Colors.Transparent;
+            bool isSelected = string.Equals(currentHex, preset.Hex, StringComparison.OrdinalIgnoreCase);
+            var swatchBtn = new Button
+            {
+                Style = (Style)FindResource("sc_color_swatch"),
+                Tag = "sc_color_swatch",
+                Background = new SolidColorBrush(presetColor),
+                ToolTip = $"{preset.Name} ({preset.Hex})"
+            };
+            if (isSelected)
+            {
+                swatchBtn.SetResourceReference(Control.BorderBrushProperty, "TextPrimaryBrush");
+            }
+
+            string hex = preset.Hex;
+            swatchBtn.Click += (_, _) =>
+            {
+                CloseColorPickerPopup();
+                ApplyPinnedFileHighlight(groupId, filePath, hex);
+            };
+            swatchRow.Children.Add(swatchBtn);
+        }
+        root.Children.Add(swatchRow);
+
+        var customRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        var txtCustomHex = new TextBox
+        {
+            Name = "txt_pinned_custom_hex",
+            Width = 84,
+            Text = currentHex ?? "#",
+            Style = (Style)FindResource("sc_input"),
+            Tag = "sc_input",
+            ToolTip = "Custom hex color (e.g. #F59E0B)"
+        };
+
+        void CommitCustomHex()
+        {
+            string? normalized = PinnedFileHighlightPalette.NormalizeHex(txtCustomHex.Text);
+            if (normalized is null)
+            {
+                StatusChanged?.Invoke(this, "Invalid hex color. Use #RGB or #RRGGBB.");
+                return;
+            }
+            CloseColorPickerPopup();
+            ApplyPinnedFileHighlight(groupId, filePath, normalized);
+        }
+
+        txtCustomHex.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                CommitCustomHex();
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseColorPickerPopup();
+            }
+        };
+
+        var btnApply = new Button
+        {
+            Name = "btn_pinned_color_apply",
+            Content = "Apply",
+            Style = (Style)FindResource("sc_btn"),
+            Tag = "sc_btn",
+            Padding = new Thickness(7, 3, 7, 3),
+            Margin = new Thickness(6, 0, 0, 0)
+        };
+        btnApply.Click += (_, _) => CommitCustomHex();
+
+        var btnClear = new Button
+        {
+            Name = "btn_pinned_color_clear",
+            Content = "Clear",
+            Style = (Style)FindResource("sc_btn"),
+            Tag = "sc_btn",
+            Padding = new Thickness(7, 3, 7, 3),
+            Margin = new Thickness(4, 0, 0, 0),
+            IsEnabled = !string.IsNullOrWhiteSpace(currentHex)
+        };
+        btnClear.Click += (_, _) =>
+        {
+            CloseColorPickerPopup();
+            ApplyPinnedFileHighlight(groupId, filePath, null);
+        };
+
+        customRow.Children.Add(txtCustomHex);
+        customRow.Children.Add(btnApply);
+        customRow.Children.Add(btnClear);
+        root.Children.Add(customRow);
+
+        container.Child = root;
+
+        var popup = new Popup
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom,
+            VerticalOffset = 4,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            Child = container
+        };
+        popup.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeColorPickerPopup, popup))
+            {
+                _activeColorPickerPopup = null;
+            }
+        };
+
+        _activeColorPickerPopup = popup;
+        popup.IsOpen = true;
+    }
+
+    private void CloseColorPickerPopup()
+    {
+        if (_activeColorPickerPopup is not null)
+        {
+            _activeColorPickerPopup.IsOpen = false;
+            _activeColorPickerPopup = null;
+        }
+    }
+
+    private void ApplyPinnedFileHighlight(string groupId, string filePath, string? colorHex)
+    {
+        if (_appData is null) return;
+        _appData.SetPinnedFileHighlightColor(groupId, filePath, colorHex);
+        RenderPinnedFiles();
+
+        string fileName = Path.GetFileName(filePath);
+        if (string.IsNullOrWhiteSpace(colorHex))
+        {
+            StatusChanged?.Invoke(this, $"Cleared highlight for '{fileName}'");
+        }
+        else
+        {
+            string label = PinnedFileHighlightPalette.GetDisplayName(colorHex);
+            StatusChanged?.Invoke(this, $"Highlighted '{fileName}' ({label})");
+        }
+    }
+
+    private static Color? TryParseHexColor(string? hex)
+    {
+        string? normalized = PinnedFileHighlightPalette.NormalizeHex(hex);
+        if (normalized is null) return null;
+        try
+        {
+            return (Color)ColorConverter.ConvertFromString(normalized);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void OnFilterTextChanged(object sender, TextChangedEventArgs e) => Refresh();
 
     private void OnClearRecentClick(object sender, RoutedEventArgs e)
     {
         _appData?.ClearRecentDocuments();
         Refresh();
         StatusChanged?.Invoke(this, "Cleared recent documents");
-    }
-
-    private void OnWorkspaceSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isUpdatingWorkspaces || _appData is null) return;
-        if (cmb_workspace_selector.SelectedValue is not string workspaceId) return;
-
-        _appData.SetActiveWorkspace(workspaceId);
-        _renamingGroupId = null;
-        _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-        Refresh();
-        StatusChanged?.Invoke(this, $"Switched to workspace '{_appData.GetActiveWorkspace().Name}'");
-    }
-
-    private void OnNewWorkspaceClick(object sender, RoutedEventArgs e)
-    {
-        if (_appData is null) return;
-        var created = _appData.CreateWorkspace(string.Empty);
-        _renamingGroupId = null;
-        _activeGroupId = created.PinnedGroups.FirstOrDefault()?.Id;
-        Refresh();
-        StatusChanged?.Invoke(this, $"Created workspace '{created.Name}'");
-        BeginRenameWorkspace();
-    }
-
-    private void OnRenameWorkspaceClick(object sender, RoutedEventArgs e)
-    {
-        BeginRenameWorkspace();
-    }
-
-    private void BeginRenameWorkspace()
-    {
-        if (_appData is null) return;
-        var active = _appData.GetActiveWorkspace();
-        _isRenamingWorkspace = true;
-        txt_rename_workspace.Text = active.Name;
-        RenderWorkspaces();
-        txt_rename_workspace.Focus();
-        txt_rename_workspace.SelectAll();
-    }
-
-    private void OnRenameWorkspaceKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            CommitRenameWorkspace();
-        }
-        else if (e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            CancelRenameWorkspace();
-        }
-    }
-
-    private void OnRenameWorkspaceLostFocus(object sender, RoutedEventArgs e)
-    {
-        if (_isRenamingWorkspace)
-        {
-            CommitRenameWorkspace();
-        }
-    }
-
-    private void CommitRenameWorkspace()
-    {
-        if (_isHandlingWorkspaceRenameCommit) return;
-        _isHandlingWorkspaceRenameCommit = true;
-        try
-        {
-            _isRenamingWorkspace = false;
-            if (_appData is not null)
-            {
-                var active = _appData.GetActiveWorkspace();
-                string trimmed = txt_rename_workspace.Text.Trim();
-                if (!string.IsNullOrWhiteSpace(trimmed) &&
-                    !string.Equals(trimmed, active.Name, StringComparison.Ordinal))
-                {
-                    _appData.RenameWorkspace(active.Id, trimmed);
-                    StatusChanged?.Invoke(this, $"Renamed workspace to '{trimmed}'");
-                }
-            }
-            RenderWorkspaces();
-        }
-        finally
-        {
-            _isHandlingWorkspaceRenameCommit = false;
-        }
-    }
-
-    private void CancelRenameWorkspace()
-    {
-        if (_isHandlingWorkspaceRenameCommit) return;
-        _isHandlingWorkspaceRenameCommit = true;
-        try
-        {
-            _isRenamingWorkspace = false;
-            RenderWorkspaces();
-        }
-        finally
-        {
-            _isHandlingWorkspaceRenameCommit = false;
-        }
-    }
-
-    private void OnDeleteWorkspaceClick(object sender, RoutedEventArgs e)
-    {
-        if (_appData is null || _appData.State.Workspaces.Count <= 1) return;
-        var active = _appData.GetActiveWorkspace();
-        _renamingGroupId = null;
-        _isRenamingWorkspace = false;
-        _appData.DeleteWorkspace(active.Id);
-        _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-        Refresh();
-        StatusChanged?.Invoke(this, $"Deleted workspace '{active.Name}'");
     }
 
     private void OnAddGroupClick(object sender, RoutedEventArgs e)

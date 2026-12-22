@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _appDataStore.Load();
         InitializeThemes();
+        InitializeWorkspacePicker();
         InitializeDocumentCenter();
 
         Loaded += async (_, _) =>
@@ -76,6 +77,13 @@ public partial class MainWindow : Window
         _isUpdatingCombos = false;
     }
 
+    private void InitializeWorkspacePicker()
+    {
+        ctrl_workspace_picker.Initialize(_appDataStore);
+        ctrl_workspace_picker.ActiveWorkspaceChanged += (_, _) => ctrl_doc_center.OnWorkspaceChanged();
+        ctrl_workspace_picker.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
+    }
+
     private void InitializeDocumentCenter()
     {
         ctrl_doc_center.Initialize(_appDataStore, _fileTypeDetector);
@@ -87,7 +95,6 @@ public partial class MainWindow : Window
                 await OpenFileAsync(path);
             }
         };
-        ctrl_doc_center.BrowseOpenFileRequested += (_, _) => OnOpenFileClick(this, new RoutedEventArgs());
         ctrl_doc_center.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
     }
 
@@ -342,10 +349,11 @@ public partial class MainWindow : Window
             };
             pinBtn.Click += (_, _) =>
             {
-                string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.State.PinnedGroups.FirstOrDefault()?.Id;
+                string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
                 if (groupId is not null)
                 {
                     _appDataStore.PinFileToGroup(groupId, tab.FilePath);
+                    ctrl_doc_center.Refresh();
                     lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
                 }
             };
@@ -442,6 +450,7 @@ public partial class MainWindow : Window
                 viewer.RefreshTheme();
             }
         }
+        ctrl_doc_center.Refresh();
     }
 
     private void OnWindowDragOver(object sender, DragEventArgs e)

@@ -10,6 +10,7 @@ public sealed class PinnedDocumentGroup
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Pinned Group";
     public List<string> FilePaths { get; set; } = [];
+    public Dictionary<string, string> FileHighlightColors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class Workspace

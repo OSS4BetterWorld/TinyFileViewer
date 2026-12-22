@@ -227,4 +227,77 @@ public sealed class AppDataStoreTests : IDisposable
         Assert.Equal([1, 10, 42], loaded.HighlightedLines);
         Assert.Equal([0, 3], loaded.HighlightedBlocks);
     }
+
+    [Fact]
+    public void PinnedFileHighlightColor_SetUpdateClearAndPersist_WorksPerGroupAndWorkspace()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var defaultWs = store.GetActiveWorkspace();
+        var groupA = store.CreatePinnedGroup(defaultWs.Id, "Docs A");
+        var groupB = store.CreatePinnedGroup(defaultWs.Id, "Docs B");
+        string sharedFile = Path.Combine(_tempDir, "spec.md");
+
+        store.PinFileToGroup(defaultWs.Id, groupA.Id, sharedFile);
+        store.PinFileToGroup(defaultWs.Id, groupB.Id, sharedFile);
+
+        // Set shorthand hex in group A and full hex in group B
+        store.SetPinnedFileHighlightColor(defaultWs.Id, groupA.Id, sharedFile, "#f50");
+        store.SetPinnedFileHighlightColor(defaultWs.Id, groupB.Id, sharedFile, "#10b981");
+
+        // Invalid hex should be ignored without overwriting valid color
+        store.SetPinnedFileHighlightColor(defaultWs.Id, groupA.Id, sharedFile, "not-a-color");
+
+        // Unpinned file in another workspace should not be highlighted
+        var wsBeta = store.CreateWorkspace("Beta");
+        var betaGroup = wsBeta.PinnedGroups[0];
+        store.SetPinnedFileHighlightColor(wsBeta.Id, betaGroup.Id, sharedFile, "#3B82F6");
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+
+        Assert.Equal("#FF5500", reloaded.GetPinnedFileHighlightColor(defaultWs.Id, groupA.Id, sharedFile));
+        Assert.Equal("#10B981", reloaded.GetPinnedFileHighlightColor(defaultWs.Id, groupB.Id, sharedFile));
+        Assert.Null(reloaded.GetPinnedFileHighlightColor(wsBeta.Id, betaGroup.Id, sharedFile));
+
+        // Clear highlight in group A and verify group B remains intact
+        reloaded.SetPinnedFileHighlightColor(defaultWs.Id, groupA.Id, sharedFile, null);
+        Assert.Null(reloaded.GetPinnedFileHighlightColor(defaultWs.Id, groupA.Id, sharedFile));
+        Assert.Equal("#10B981", reloaded.GetPinnedFileHighlightColor(defaultWs.Id, groupB.Id, sharedFile));
+    }
+
+    [Fact]
+    public void PinnedFileHighlightColor_UnpinFile_RemovesStoredHighlightColor()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var group = store.GetActiveWorkspace().PinnedGroups[0];
+        string file = Path.Combine(_tempDir, "notes.txt");
+        store.PinFileToGroup(group.Id, file);
+        store.SetPinnedFileHighlightColor(group.Id, file, "#EF4444");
+        Assert.Equal("#EF4444", store.GetPinnedFileHighlightColor(group.Id, file));
+
+        store.UnpinFileFromGroup(group.Id, file);
+        Assert.Null(store.GetPinnedFileHighlightColor(group.Id, file));
+
+        // Re-pinning the same file starts clean with no stale highlight color
+        store.PinFileToGroup(group.Id, file);
+        Assert.Null(store.GetPinnedFileHighlightColor(group.Id, file));
+    }
+
+    [Theory]
+    [InlineData("#f59e0b", "#F59E0B")]
+    [InlineData("10b981", "#10B981")]
+    [InlineData(" #abc ", "#AABBCC")]
+    [InlineData("fff", "#FFFFFF")]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("#12345", null)]
+    [InlineData("#GGGGGG", null)]
+    public void PinnedFileHighlightPalette_NormalizeHex_ValidatesAndNormalizes(string input, string? expected)
+    {
+        Assert.Equal(expected, PinnedFileHighlightPalette.NormalizeHex(input));
+    }
 }
