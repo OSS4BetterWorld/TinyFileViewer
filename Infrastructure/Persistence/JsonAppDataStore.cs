@@ -148,15 +148,17 @@ public sealed class JsonAppDataStore : IAppDataStore
     public void RenamePinnedGroup(string groupId, string newName)
     {
         if (string.IsNullOrWhiteSpace(newName)) return;
+        bool updated = false;
         lock (_sync)
         {
             var group = State.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
             if (group is not null)
             {
                 group.Name = newName.Trim();
+                updated = true;
             }
         }
-        Save();
+        if (updated) Save();
     }
 
     public void PinFileToGroup(string groupId, string filePath)

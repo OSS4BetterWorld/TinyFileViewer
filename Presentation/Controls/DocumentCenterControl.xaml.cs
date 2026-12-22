@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using TinyFileViewer.Application.Interfaces;
@@ -13,6 +14,8 @@ public partial class DocumentCenterControl : UserControl
     private IAppDataStore? _appData;
     private IFileTypeDetector? _fileTypeDetector;
     private string? _activeGroupId;
+    private string? _renamingGroupId;
+    private bool _isHandlingRenameCommit;
 
     public event EventHandler<string>? OpenFileRequested;
     public event EventHandler<IReadOnlyList<string>>? OpenMultipleFilesRequested;
@@ -169,27 +172,86 @@ public partial class DocumentCenterControl : UserControl
         sp_group_tabs.Children.Clear();
         if (_appData is null) return;
 
+        bool canDelete = _appData.State.PinnedGroups.Count > 1;
+
         foreach (var group in _appData.State.PinnedGroups)
         {
-            bool isActive = group.Id == _activeGroupId;
+            string id = group.Id;
+            if (string.Equals(id, _renamingGroupId, StringComparison.Ordinal))
+            {
+                var renameBox = new TextBox
+                {
+                    Name = "txt_rename_group",
+                    Text = group.Name,
+                    MinWidth = 110,
+                    MaxWidth = 220,
+                    Style = (Style)FindResource("sc_input"),
+                    Tag = "sc_input",
+                    Margin = new Thickness(0, 0, 6, 0),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    VerticalContentAlignment = VerticalAlignment.Center
+                };
+                string originalName = group.Name;
+                renameBox.Loaded += (_, _) =>
+                {
+                    renameBox.Focus();
+                    renameBox.SelectAll();
+                };
+                renameBox.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Enter)
+                    {
+                        e.Handled = true;
+                        CommitRenameGroup(id, originalName, renameBox.Text);
+                    }
+                    else if (e.Key == Key.Escape)
+                    {
+                        e.Handled = true;
+                        CancelRenameGroup();
+                    }
+                };
+                renameBox.LostKeyboardFocus += (_, _) => CommitRenameGroup(id, originalName, renameBox.Text);
+                sp_group_tabs.Children.Add(renameBox);
+                continue;
+            }
+
+            bool isActive = id == _activeGroupId;
             var btn = new Button
             {
                 Content = $"{group.Name} ({group.FilePaths.Count})",
                 Style = (Style)FindResource(isActive ? "sc_btn_primary" : "sc_btn"),
+                Tag = isActive ? "sc_btn_primary" : "sc_btn",
                 Margin = new Thickness(0, 0, 6, 0),
-                Padding = new Thickness(10, 5, 10, 5)
+                Padding = new Thickness(10, 5, 10, 5),
+                ToolTip = "Click to switch group, double-click or right-click to rename"
             };
-            string id = group.Id;
             btn.Click += (_, _) =>
             {
                 _activeGroupId = id;
+                _renamingGroupId = null;
                 RenderGroupTabs();
                 RenderPinnedFiles();
             };
+            btn.MouseDoubleClick += (_, e) =>
+            {
+                e.Handled = true;
+                BeginRenameGroup(id);
+            };
+
+            var menu = new ContextMenu();
+            var renameItem = new MenuItem { Header = "Rename Group" };
+            renameItem.Click += (_, _) => BeginRenameGroup(id);
+            var deleteItem = new MenuItem { Header = "Delete Group", IsEnabled = canDelete };
+            deleteItem.Click += (_, _) => DeleteGroupById(id);
+            menu.Items.Add(renameItem);
+            menu.Items.Add(deleteItem);
+            btn.ContextMenu = menu;
+
             sp_group_tabs.Children.Add(btn);
         }
 
-        btn_dc_delete_group.IsEnabled = _appData.State.PinnedGroups.Count > 1;
+        btn_dc_rename_group.IsEnabled = _activeGroupId is not null && _appData.State.PinnedGroups.Count > 0;
+        btn_dc_delete_group.IsEnabled = canDelete;
     }
 
     private void RenderPinnedFiles()
@@ -330,11 +392,75 @@ public partial class DocumentCenterControl : UserControl
         StatusChanged?.Invoke(this, $"Created pinned group '{created.Name}'");
     }
 
+    private void OnRenameGroupClick(object sender, RoutedEventArgs e)
+    {
+        BeginRenameGroup(_activeGroupId);
+    }
+
+    private void BeginRenameGroup(string? groupId)
+    {
+        if (_appData is null || string.IsNullOrEmpty(groupId)) return;
+        if (!_appData.State.PinnedGroups.Any(g => string.Equals(g.Id, groupId, StringComparison.Ordinal))) return;
+
+        _activeGroupId = groupId;
+        _renamingGroupId = groupId;
+        RenderGroupTabs();
+        RenderPinnedFiles();
+    }
+
+    private void CommitRenameGroup(string groupId, string originalName, string candidateName)
+    {
+        if (_isHandlingRenameCommit) return;
+        _isHandlingRenameCommit = true;
+        try
+        {
+            _renamingGroupId = null;
+            string trimmed = candidateName.Trim();
+            if (_appData is not null &&
+                !string.IsNullOrWhiteSpace(trimmed) &&
+                !string.Equals(trimmed, originalName, StringComparison.Ordinal))
+            {
+                _appData.RenamePinnedGroup(groupId, trimmed);
+                StatusChanged?.Invoke(this, $"Renamed pinned group to '{trimmed}'");
+            }
+            RenderGroupTabs();
+        }
+        finally
+        {
+            _isHandlingRenameCommit = false;
+        }
+    }
+
+    private void CancelRenameGroup()
+    {
+        if (_isHandlingRenameCommit) return;
+        _isHandlingRenameCommit = true;
+        try
+        {
+            _renamingGroupId = null;
+            RenderGroupTabs();
+        }
+        finally
+        {
+            _isHandlingRenameCommit = false;
+        }
+    }
+
     private void OnDeleteGroupClick(object sender, RoutedEventArgs e)
     {
-        if (_appData is null || _activeGroupId is null || _appData.State.PinnedGroups.Count <= 1) return;
-        _appData.DeletePinnedGroup(_activeGroupId);
-        _activeGroupId = _appData.State.PinnedGroups.FirstOrDefault()?.Id;
+        if (_activeGroupId is null) return;
+        DeleteGroupById(_activeGroupId);
+    }
+
+    private void DeleteGroupById(string groupId)
+    {
+        if (_appData is null || _appData.State.PinnedGroups.Count <= 1) return;
+        _renamingGroupId = null;
+        _appData.DeletePinnedGroup(groupId);
+        if (string.Equals(_activeGroupId, groupId, StringComparison.Ordinal))
+        {
+            _activeGroupId = _appData.State.PinnedGroups.FirstOrDefault()?.Id;
+        }
         Refresh();
         StatusChanged?.Invoke(this, "Deleted pinned group");
     }

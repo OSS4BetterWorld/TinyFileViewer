@@ -95,6 +95,13 @@
                                     Style="{StaticResource sc_btn_primary}"
                                     Tag="sc_btn_primary"
                                     Click="OnOpenGroupAsTabsClick"/>
+                            <Button x:Name="btn_dc_rename_group"
+                                    Content="Rename"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Rename active pinned group (or double-click a group tab)"
+                                    Click="OnRenameGroupClick"/>
                             <Button x:Name="btn_dc_delete_group"
                                     Content="Delete Group"
                                     Style="{StaticResource sc_btn}"

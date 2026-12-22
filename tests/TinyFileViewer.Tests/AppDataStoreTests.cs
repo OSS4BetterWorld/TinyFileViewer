@@ -75,6 +75,29 @@ public sealed class AppDataStoreTests : IDisposable
     }
 
     [Fact]
+    public void PinnedGroups_Rename_PersistsTrimmedNameAndIgnoresWhitespace()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var group = store.CreatePinnedGroup("Work Docs");
+        store.RenamePinnedGroup(group.Id, "  Project Alpha  ");
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+
+        var renamed = reloaded.State.PinnedGroups.FirstOrDefault(g => g.Id == group.Id);
+        Assert.NotNull(renamed);
+        Assert.Equal("Project Alpha", renamed.Name);
+
+        reloaded.RenamePinnedGroup(group.Id, "   ");
+        Assert.Equal("Project Alpha", reloaded.State.PinnedGroups.First(g => g.Id == group.Id).Name);
+
+        reloaded.RenamePinnedGroup("non-existent-id", "Ignored");
+        Assert.Equal("Project Alpha", reloaded.State.PinnedGroups.First(g => g.Id == group.Id).Name);
+    }
+
+    [Fact]
     public void CsvHighlights_SaveAndReload_PersistsRowsAndCells()
     {
         var store = new JsonAppDataStore(_storePath);
