@@ -15,23 +15,35 @@
                 <Button x:Name="btn_text_copy_full" Content="Copy Full" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnCopyFullClick"/>
                 <Button x:Name="btn_text_copy_sel" Content="Copy Selected" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnCopySelectedClick"/>
 
-                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
                 <TextBlock Text="Lines:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                <TextBox x:Name="txt_range_start" Width="62" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Start line (1-based)"/>
+                <TextBox x:Name="txt_range_start" Width="56" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Start line (1-based)"/>
                 <TextBlock Text="-" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="4,0"/>
-                <TextBox x:Name="txt_range_end" Width="62" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="End line (1-based)"/>
+                <TextBox x:Name="txt_range_end" Width="56" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="End line (1-based)"/>
                 <Button x:Name="btn_text_copy_range" Content="Copy Range" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnCopyRangeClick"/>
 
-                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
-                <TextBox x:Name="txt_goto_line" Width="68" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Line number"/>
+                <TextBox x:Name="txt_goto_line" Width="60" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Line number"/>
                 <Button x:Name="btn_text_goto" Content="Go to Line" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnGoToLineClick"/>
 
-                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
-                <TextBox x:Name="txt_text_search" Width="150" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Find text"/>
+                <TextBox x:Name="txt_text_search" Width="130" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Find text"/>
                 <Button x:Name="btn_text_find" Content="Find Next" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnFindNextClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_text_highlight" Content="Highlight Line(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightLinesClick" ToolTip="Toggle highlight on selected lines (Ctrl+H)"/>
+                <Button x:Name="btn_text_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnClearHighlightsClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_text_zoom_out" Content="−" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomOutClick"/>
+                <TextBlock x:Name="lbl_text_zoom" Text="100%" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="6,0" MinWidth="40" TextAlignment="Center"/>
+                <Button x:Name="btn_text_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick"/>
+                <Button x:Name="btn_text_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomResetClick"/>
             </WrapPanel>
         </Border>
 
@@ -44,12 +56,27 @@
                  FontFamily="Consolas, Cascadia Mono, Courier New"
                  FontSize="13"
                  KeyDown="OnListKeyDown"
+                 PreviewMouseWheel="OnListPreviewMouseWheel"
+                 PreviewMouseDown="OnListPreviewMouseDown"
+                 PreviewMouseMove="OnListPreviewMouseMove"
+                 PreviewMouseUp="OnListPreviewMouseUp"
+                 PreviewMouseLeftButtonUp="OnListPreviewMouseLeftButtonUp"
                  SelectionChanged="OnListSelectionChanged">
+            <ListBox.LayoutTransform>
+                <ScaleTransform x:Name="scale_text" ScaleX="1" ScaleY="1"/>
+            </ListBox.LayoutTransform>
+            <ListBox.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Toggle Highlight Line(s) (Ctrl+H)" Click="OnToggleHighlightLinesClick"/>
+                    <MenuItem Header="Clear All Highlights" Click="OnClearHighlightsClick"/>
+                </ContextMenu>
+            </ListBox.ContextMenu>
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem">
                     <Setter Property="Padding" Value="4,1"/>
                     <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                     <Setter Property="Background" Value="Transparent"/>
+                    <EventSetter Event="Loaded" Handler="OnLineItemLoaded"/>
                     <Style.Triggers>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter Property="Background" Value="{DynamicResource BgSelectedBrush}"/>

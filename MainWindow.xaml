@@ -4,10 +4,10 @@
         xmlns:controls="clr-namespace:TinyFileViewer.Presentation.Controls"
         x:Name="win_main"
         Title="Tiny File Viewer"
-        Height="760"
-        Width="1180"
-        MinHeight="500"
-        MinWidth="760"
+        Height="780"
+        Width="1220"
+        MinHeight="520"
+        MinWidth="780"
         AllowDrop="True"
         DragOver="OnWindowDragOver"
         Drop="OnWindowDrop"
@@ -15,6 +15,7 @@
         Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
@@ -24,10 +25,8 @@
         <Border x:Name="tb_main_header" Grid.Row="0" Style="{StaticResource sc_toolbar}" Tag="sc_toolbar">
             <DockPanel LastChildFill="False">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="btn_open_file" Content="Open File..." Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnOpenFileClick"/>
-
-                    <TextBlock Text="Recent:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,6,0"/>
-                    <ComboBox x:Name="cmb_recent_files" Width="260" Style="{StaticResource sc_combo}" Tag="sc_combo" SelectionChanged="OnRecentFileSelected"/>
+                    <Button x:Name="btn_home" Content="Document Center" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnHomeClick" ToolTip="Show Document Center (Home)"/>
+                    <Button x:Name="btn_open_file" Content="Open File..." Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnOpenFileClick" Margin="6,0,0,0"/>
 
                     <Border x:Name="badge_file_kind" Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="10,0,0,0" Visibility="Collapsed">
                         <TextBlock x:Name="lbl_file_kind" Text="TEXT" Foreground="{DynamicResource AccentHoverBrush}" FontWeight="SemiBold" FontSize="11"/>
@@ -35,56 +34,51 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ToggleButton x:Name="btn_click_to_copy"
+                                  Content="Click to Copy: OFF"
+                                  Style="{StaticResource sc_toggle_btn}"
+                                  Tag="sc_toggle_btn"
+                                  Margin="0,0,10,0"
+                                  ToolTip="When ON: click CSV cell/row, Image, or Markdown section to copy immediately"
+                                  Checked="OnClickToCopyToggled"
+                                  Unchecked="OnClickToCopyToggled"/>
+
                     <TextBlock Text="Theme:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <ComboBox x:Name="cmb_theme_selector" Width="120" Style="{StaticResource sc_combo}" Tag="sc_combo" SelectionChanged="OnThemeSelectionChanged"/>
-                    <Button x:Name="btn_add_custom_theme" Content="+ Theme" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnAddCustomThemeClick" ToolTip="Load a custom XAML theme file"/>
+                    <Button x:Name="btn_add_custom_theme" Content="+ Theme" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnAddCustomThemeClick" ToolTip="Load a custom XAML theme file" Margin="6,0,0,0"/>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- Viewer Content Host -->
-        <Grid x:Name="grid_viewer_host" Grid.Row="1">
-            <!-- Empty / Welcome State -->
-            <Border x:Name="pnl_welcome" Tag="sc_welcome_panel" Background="{DynamicResource BgPrimaryBrush}">
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520">
-                    <TextBlock Text="Tiny File Viewer" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
-                    <TextBlock Text="Fast, virtualized viewer for Markdown, CSV, Images, and large Text files."
-                               FontSize="14"
-                               Foreground="{DynamicResource TextSecondaryBrush}"
-                               HorizontalAlignment="Center"
-                               Margin="0,8,0,20"
-                               TextAlignment="Center"/>
-                    <Border Background="{DynamicResource BgSecondaryBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="20">
-                        <StackPanel>
-                            <TextBlock Text="• Drag &amp; drop any file here or click Open File..." Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,3"/>
-                            <TextBlock Text="• Text &amp; CSV: Line-offset indexed + LRU page cache for huge files" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                            <TextBlock Text="• Copy full content or selected lines/cells/sections" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                            <TextBlock Text="• Images: Zoom, pan, copy full image or drag to copy a pixel region" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Border>
+        <!-- Document Tabs Strip -->
+        <Border x:Name="border_tab_strip"
+                Grid.Row="1"
+                Background="{DynamicResource BgSecondaryBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="8,4"
+                Visibility="Collapsed">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="sp_document_tabs" Orientation="Horizontal"/>
+            </ScrollViewer>
+        </Border>
 
-            <controls:TextFileViewerControl x:Name="ctrl_text_viewer" Visibility="Collapsed"/>
-            <controls:MarkdownViewerControl x:Name="ctrl_markdown_viewer" Visibility="Collapsed"/>
-            <controls:CsvViewerControl x:Name="ctrl_csv_viewer" Visibility="Collapsed"/>
-            <controls:ImageViewerControl x:Name="ctrl_image_viewer" Visibility="Collapsed"/>
+        <!-- Viewer Content Host -->
+        <Grid x:Name="grid_viewer_host" Grid.Row="2">
+            <controls:DocumentCenterControl x:Name="ctrl_doc_center"/>
+            <Grid x:Name="grid_tab_content" Visibility="Collapsed"/>
         </Grid>
 
         <!-- Bottom Status Bar -->
-        <Border x:Name="sb_main_status" Grid.Row="2" Style="{StaticResource sc_status_bar}" Tag="sc_status_bar">
+        <Border x:Name="sb_main_status" Grid.Row="3" Style="{StaticResource sc_status_bar}" Tag="sc_status_bar">
             <DockPanel>
                 <TextBlock x:Name="lbl_file_path"
                            DockPanel.Dock="Left"
-                           Text="No file opened"
+                           Text="Document Center"
                            Foreground="{DynamicResource TextSecondaryBrush}"
                            FontSize="11"
                            TextTrimming="CharacterEllipsis"
-                           MaxWidth="520"/>
+                           MaxWidth="560"/>
                 <TextBlock x:Name="lbl_status_message"
                            DockPanel.Dock="Right"
                            Text="Ready"

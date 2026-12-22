@@ -1,3 +1,4 @@
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -8,14 +9,38 @@ using TinyFileViewer.Domain;
 
 namespace TinyFileViewer.Presentation.Controls;
 
-public partial class MarkdownViewerControl : UserControl
+public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
 {
     private const long LargeMarkdownThresholdBytes = 2 * 1024 * 1024; // 2 MB
+
+    private sealed record BlockSectionInfo(int BlockIndex, string SectionText, bool IsCodeOrQuote);
 
     private ILineIndexedFileSource? _source;
     private IMarkdownParser? _parser;
     private IClipboardService? _clipboard;
+    private IAppDataStore? _appData;
     private bool _isRenderedBuilt;
+
+    private readonly HashSet<int> _highlightedBlocks = [];
+    private List<int> _highlightedLines = [];
+    private Block? _lastInteractedBlock;
+
+    private bool _isPanning;
+    private Point _panStart;
+    private double _panStartH;
+    private double _panStartV;
+    private ScrollViewer? _flowScrollViewer;
+
+    private bool _clickToCopyEnabled;
+    public bool ClickToCopyEnabled
+    {
+        get => _clickToCopyEnabled;
+        set
+        {
+            _clickToCopyEnabled = value;
+            ctrl_md_raw.ClickToCopyEnabled = value;
+        }
+    }
 
     public event EventHandler<string>? StatusChanged;
 
@@ -28,14 +53,34 @@ public partial class MarkdownViewerControl : UserControl
     public async Task LoadSourceAsync(
         ILineIndexedFileSource source,
         IMarkdownParser parser,
-        IClipboardService clipboard)
+        IClipboardService clipboard,
+        IAppDataStore? appData = null)
     {
         _source = source;
         _parser = parser;
         _clipboard = clipboard;
+        _appData = appData;
         _isRenderedBuilt = false;
+        _lastInteractedBlock = null;
 
-        ctrl_md_raw.LoadSource(source, clipboard);
+        _highlightedBlocks.Clear();
+        _highlightedLines.Clear();
+        if (_appData is not null)
+        {
+            var saved = _appData.GetMarkdownHighlights(source.FilePath);
+            foreach (int b in saved.HighlightedBlocks) _highlightedBlocks.Add(b);
+            _highlightedLines = [.. saved.HighlightedLines];
+        }
+
+        ctrl_md_raw.LoadSource(
+            source,
+            clipboard,
+            _highlightedLines,
+            lines =>
+            {
+                _highlightedLines = [.. lines];
+                SaveHighlights();
+            });
 
         if (source.SizeBytes > LargeMarkdownThresholdBytes)
         {
@@ -50,10 +95,21 @@ public partial class MarkdownViewerControl : UserControl
 
     public void RefreshTheme()
     {
+        ctrl_md_raw.RefreshTheme();
         if (_isRenderedBuilt)
         {
             _ = BuildRenderedViewAsync();
         }
+    }
+
+    private void SaveHighlights()
+    {
+        if (_source is null || _appData is null) return;
+        _appData.SaveMarkdownHighlights(_source.FilePath, new MarkdownHighlightData
+        {
+            HighlightedBlocks = [.. _highlightedBlocks],
+            HighlightedLines = [.. _highlightedLines]
+        });
     }
 
     private async Task BuildRenderedViewAsync()
@@ -77,13 +133,85 @@ public partial class MarkdownViewerControl : UserControl
         flow.SetResourceReference(FlowDocument.BackgroundProperty, "BgPrimaryBrush");
         flow.SetResourceReference(FlowDocument.ForegroundProperty, "TextPrimaryBrush");
 
-        foreach (var block in docModel.Blocks)
+        for (int i = 0; i < docModel.Blocks.Count; i++)
         {
-            flow.Blocks.Add(ConvertBlock(block));
+            var blockModel = docModel.Blocks[i];
+            var wpfBlock = ConvertBlock(blockModel);
+            string sectionText = ExtractSectionText(docModel.Blocks, i);
+            bool isSpecial = blockModel is CodeBlock or BlockquoteBlock;
+            wpfBlock.Tag = new BlockSectionInfo(i, sectionText, isSpecial);
+            ApplyBlockHighlightVisual(wpfBlock, i, isSpecial);
+            flow.Blocks.Add(wpfBlock);
         }
 
         return flow;
     }
+
+    private void ApplyBlockHighlightVisual(Block wpfBlock, int blockIndex, bool isSpecial)
+    {
+        if (_highlightedBlocks.Contains(blockIndex))
+        {
+            wpfBlock.SetResourceReference(TextElement.BackgroundProperty, "HighlightBgBrush");
+        }
+        else if (!isSpecial)
+        {
+            wpfBlock.ClearValue(TextElement.BackgroundProperty);
+        }
+        else if (wpfBlock is Paragraph && wpfBlock.Tag is BlockSectionInfo info && info.IsCodeOrQuote)
+        {
+            // Restore code block background if not highlighted
+            wpfBlock.SetResourceReference(TextElement.BackgroundProperty, "CodeBgBrush");
+        }
+    }
+
+    private static string ExtractSectionText(IReadOnlyList<MarkdownBlock> blocks, int index)
+    {
+        var current = blocks[index];
+        if (current is HeadingBlock heading)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine(ExtractBlockText(heading));
+            for (int j = index + 1; j < blocks.Count; j++)
+            {
+                if (blocks[j] is HeadingBlock nextHeading && nextHeading.Level <= heading.Level)
+                {
+                    break;
+                }
+                string t = ExtractBlockText(blocks[j]);
+                if (!string.IsNullOrEmpty(t))
+                {
+                    sb.AppendLine(t);
+                }
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        return ExtractBlockText(current);
+    }
+
+    private static string ExtractBlockText(MarkdownBlock block) => block switch
+    {
+        HeadingBlock h => string.Concat(h.Inlines.Select(InlineToText)),
+        ParagraphBlock p => string.Concat(p.Inlines.Select(InlineToText)),
+        CodeBlock c => c.Code,
+        BlockquoteBlock q => string.Concat(q.Inlines.Select(InlineToText)),
+        ListBlock l => string.Join(Environment.NewLine, l.Items.Select(item => "• " + string.Concat(item.Select(InlineToText)))),
+        TableBlock t => string.Join(Environment.NewLine,
+            new[] { string.Join("\t", t.Headers.Select(h => string.Concat(h.Select(InlineToText)))) }
+            .Concat(t.Rows.Select(r => string.Join("\t", r.Select(c => string.Concat(c.Select(InlineToText))))))),
+        HorizontalRuleBlock => "---",
+        _ => string.Empty
+    };
+
+    private static string InlineToText(MarkdownInline inline) => inline switch
+    {
+        TextRun t => t.Text,
+        BoldRun b => b.Text,
+        ItalicRun i => i.Text,
+        CodeRun c => c.Text,
+        LinkRun l => l.Text,
+        _ => string.Empty
+    };
 
     private Block ConvertBlock(MarkdownBlock block)
     {
@@ -238,6 +366,178 @@ public partial class MarkdownViewerControl : UserControl
                 }
             }
         }
+    }
+
+    private void SetZoom(double newZoomPercent)
+    {
+        double clamped = Math.Clamp(newZoomPercent, 50, 300);
+        fdsv_markdown.Zoom = clamped;
+        lbl_md_zoom.Text = $"{clamped:F0}%";
+    }
+
+    private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(fdsv_markdown.Zoom + 15);
+    private void OnZoomOutClick(object sender, RoutedEventArgs e) => SetZoom(fdsv_markdown.Zoom - 15);
+    private void OnZoomResetClick(object sender, RoutedEventArgs e) => SetZoom(100);
+
+    private void OnViewerPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            SetZoom(fdsv_markdown.Zoom + (e.Delta > 0 ? 10 : -10));
+            e.Handled = true;
+        }
+    }
+
+    private void OnViewerPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            _flowScrollViewer ??= FindVisualChild<ScrollViewer>(fdsv_markdown);
+            if (_flowScrollViewer is not null)
+            {
+                _isPanning = true;
+                _panStart = e.GetPosition(fdsv_markdown);
+                _panStartH = _flowScrollViewer.HorizontalOffset;
+                _panStartV = _flowScrollViewer.VerticalOffset;
+                fdsv_markdown.Cursor = Cursors.ScrollAll;
+                fdsv_markdown.CaptureMouse();
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnViewerPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isPanning || _flowScrollViewer is null) return;
+        Point current = e.GetPosition(fdsv_markdown);
+        _flowScrollViewer.ScrollToHorizontalOffset(_panStartH - (current.X - _panStart.X));
+        _flowScrollViewer.ScrollToVerticalOffset(_panStartV - (current.Y - _panStart.Y));
+    }
+
+    private void OnViewerPreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle && _isPanning)
+        {
+            _isPanning = false;
+            fdsv_markdown.ReleaseMouseCapture();
+            fdsv_markdown.Cursor = Cursors.Arrow;
+            e.Handled = true;
+        }
+    }
+
+    private void OnViewerPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _lastInteractedBlock = FindTopLevelBlock(e.OriginalSource);
+    }
+
+    private void OnViewerPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var block = FindTopLevelBlock(e.OriginalSource);
+        if (block is not null)
+        {
+            _lastInteractedBlock = block;
+        }
+
+        if (!ClickToCopyEnabled || _clipboard is null) return;
+        if (!string.IsNullOrEmpty(fdsv_markdown.Selection?.Text)) return;
+
+        if (block?.Tag is BlockSectionInfo info && !string.IsNullOrEmpty(info.SectionText))
+        {
+            _clipboard.SetText(info.SectionText);
+            StatusChanged?.Invoke(this, $"Copied Markdown section ({info.SectionText.Length:N0} chars)");
+        }
+    }
+
+    private void OnViewerPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.H && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            ToggleHighlightActiveBlock();
+            e.Handled = true;
+        }
+    }
+
+    private void OnToggleHighlightSectionClick(object sender, RoutedEventArgs e) => ToggleHighlightActiveBlock();
+
+    private void ToggleHighlightActiveBlock()
+    {
+        var target = _lastInteractedBlock ?? FindTopLevelBlock(fdsv_markdown.Selection?.Start?.Parent);
+        if (target?.Tag is not BlockSectionInfo info)
+        {
+            StatusChanged?.Invoke(this, "Click a Markdown section first to highlight it");
+            return;
+        }
+
+        if (_highlightedBlocks.Contains(info.BlockIndex))
+        {
+            _highlightedBlocks.Remove(info.BlockIndex);
+            StatusChanged?.Invoke(this, "Removed section highlight");
+        }
+        else
+        {
+            _highlightedBlocks.Add(info.BlockIndex);
+            StatusChanged?.Invoke(this, "Highlighted Markdown section");
+        }
+
+        ApplyBlockHighlightVisual(target, info.BlockIndex, info.IsCodeOrQuote);
+        SaveHighlights();
+    }
+
+    private void OnCopyContextSectionClick(object sender, RoutedEventArgs e)
+    {
+        if (_clipboard is null) return;
+        if (_lastInteractedBlock?.Tag is BlockSectionInfo info && !string.IsNullOrEmpty(info.SectionText))
+        {
+            _clipboard.SetText(info.SectionText);
+            StatusChanged?.Invoke(this, $"Copied Markdown section ({info.SectionText.Length:N0} chars)");
+        }
+    }
+
+    private void OnClearHighlightsClick(object sender, RoutedEventArgs e)
+    {
+        _highlightedBlocks.Clear();
+        if (fdsv_markdown.Document is not null)
+        {
+            foreach (var block in fdsv_markdown.Document.Blocks)
+            {
+                if (block.Tag is BlockSectionInfo info)
+                {
+                    ApplyBlockHighlightVisual(block, info.BlockIndex, info.IsCodeOrQuote);
+                }
+            }
+        }
+        SaveHighlights();
+        StatusChanged?.Invoke(this, "Cleared Markdown section highlights");
+    }
+
+    private Block? FindTopLevelBlock(object? source)
+    {
+        if (source is not DependencyObject dep || fdsv_markdown.Document is null) return null;
+
+        DependencyObject? current = dep;
+        Block? lastBlock = null;
+        while (current is not null && current != fdsv_markdown.Document)
+        {
+            if (current is Block b && fdsv_markdown.Document.Blocks.Contains(b))
+            {
+                lastBlock = b;
+                break;
+            }
+            current = LogicalTreeHelper.GetParent(current);
+        }
+        return lastBlock;
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) return match;
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     private async void OnShowRenderedClick(object sender, RoutedEventArgs e)

@@ -2,18 +2,30 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using TinyFileViewer.Application.Interfaces;
 using TinyFileViewer.Domain;
 using TinyFileViewer.Presentation.Virtualization;
 
 namespace TinyFileViewer.Presentation.Controls;
 
-public partial class TextFileViewerControl : UserControl
+public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
 {
     private ILineIndexedFileSource? _source;
     private IClipboardService? _clipboard;
     private int _lastSearchLine = 1;
 
+    private readonly HashSet<int> _highlightedLines = [];
+    private Action<IReadOnlyCollection<int>>? _onHighlightsChanged;
+
+    private double _zoom = 1.0;
+    private bool _isPanning;
+    private Point _panStart;
+    private double _panStartH;
+    private double _panStartV;
+    private ScrollViewer? _listScrollViewer;
+
+    public bool ClickToCopyEnabled { get; set; }
     public event EventHandler<string>? StatusChanged;
 
     public TextFileViewerControl()
@@ -21,16 +33,162 @@ public partial class TextFileViewerControl : UserControl
         InitializeComponent();
     }
 
-    public void LoadSource(ILineIndexedFileSource source, IClipboardService clipboard)
+    public void RefreshTheme() => RefreshVisibleHighlights();
+
+    public void LoadSource(
+        ILineIndexedFileSource source,
+        IClipboardService clipboard,
+        IReadOnlyCollection<int>? initialHighlightedLines = null,
+        Action<IReadOnlyCollection<int>>? onHighlightsChanged = null)
     {
         _source = source;
         _clipboard = clipboard;
         _lastSearchLine = 1;
+        _onHighlightsChanged = onHighlightsChanged;
+
+        _highlightedLines.Clear();
+        if (initialHighlightedLines is not null)
+        {
+            foreach (int line in initialHighlightedLines) _highlightedLines.Add(line);
+        }
 
         lst_text_virtual.ItemsSource = new VirtualizingTextLineList(source);
         txt_range_start.Text = "1";
         txt_range_end.Text = Math.Min(100, Math.Max(1, source.LineCount)).ToString();
         StatusChanged?.Invoke(this, $"Loaded {source.LineCount:N0} lines ({source.EncodingName})");
+    }
+
+    private void SetZoom(double newZoom)
+    {
+        _zoom = Math.Clamp(newZoom, 0.5, 2.5);
+        scale_text.ScaleX = _zoom;
+        scale_text.ScaleY = _zoom;
+        lbl_text_zoom.Text = $"{_zoom * 100:F0}%";
+    }
+
+    private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(_zoom * 1.15);
+    private void OnZoomOutClick(object sender, RoutedEventArgs e) => SetZoom(_zoom / 1.15);
+    private void OnZoomResetClick(object sender, RoutedEventArgs e) => SetZoom(1.0);
+
+    private void OnListPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            SetZoom(e.Delta > 0 ? _zoom * 1.1 : _zoom / 1.1);
+            e.Handled = true;
+        }
+    }
+
+    private void OnListPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            _listScrollViewer ??= FindVisualChild<ScrollViewer>(lst_text_virtual);
+            if (_listScrollViewer is not null)
+            {
+                _isPanning = true;
+                _panStart = e.GetPosition(lst_text_virtual);
+                _panStartH = _listScrollViewer.HorizontalOffset;
+                _panStartV = _listScrollViewer.VerticalOffset;
+                lst_text_virtual.Cursor = Cursors.ScrollAll;
+                lst_text_virtual.CaptureMouse();
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnListPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isPanning || _listScrollViewer is null) return;
+        Point current = e.GetPosition(lst_text_virtual);
+        _listScrollViewer.ScrollToHorizontalOffset(_panStartH - (current.X - _panStart.X));
+        _listScrollViewer.ScrollToVerticalOffset(_panStartV - (current.Y - _panStart.Y));
+    }
+
+    private void OnListPreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle && _isPanning)
+        {
+            _isPanning = false;
+            lst_text_virtual.ReleaseMouseCapture();
+            lst_text_virtual.Cursor = Cursors.Arrow;
+            e.Handled = true;
+        }
+    }
+
+    private void OnListPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!ClickToCopyEnabled || _clipboard is null) return;
+        if (e.OriginalSource is not DependencyObject dep) return;
+
+        var item = FindVisualParent<ListBoxItem>(dep);
+        if (item?.DataContext is TextLine line)
+        {
+            _clipboard.SetText(line.Text);
+            StatusChanged?.Invoke(this, $"Copied line {line.LineNumber:N0}");
+        }
+    }
+
+    private void OnLineItemLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is ListBoxItem item)
+        {
+            ApplyHighlightToItem(item);
+        }
+    }
+
+    private void ApplyHighlightToItem(ListBoxItem item)
+    {
+        if (item.DataContext is not TextLine line) return;
+        Brush? highlightBrush = TryFindResource("HighlightBgBrush") as Brush;
+        if (_highlightedLines.Contains(line.LineNumber) && highlightBrush is not null)
+        {
+            item.Background = highlightBrush;
+        }
+        else
+        {
+            item.ClearValue(Control.BackgroundProperty);
+        }
+    }
+
+    private void RefreshVisibleHighlights()
+    {
+        for (int i = 0; i < lst_text_virtual.Items.Count; i++)
+        {
+            if (lst_text_virtual.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem item)
+            {
+                ApplyHighlightToItem(item);
+            }
+        }
+    }
+
+    private void OnToggleHighlightLinesClick(object sender, RoutedEventArgs e) => ToggleHighlightSelectedLines();
+
+    private void ToggleHighlightSelectedLines()
+    {
+        var selected = lst_text_virtual.SelectedItems.OfType<TextLine>().Select(l => l.LineNumber).Distinct().ToList();
+        if (selected.Count == 0) return;
+
+        bool allHighlighted = selected.All(n => _highlightedLines.Contains(n));
+        foreach (int lineNum in selected)
+        {
+            if (allHighlighted) _highlightedLines.Remove(lineNum);
+            else _highlightedLines.Add(lineNum);
+        }
+
+        _onHighlightsChanged?.Invoke([.. _highlightedLines]);
+        RefreshVisibleHighlights();
+        StatusChanged?.Invoke(this, allHighlighted
+            ? $"Removed highlight from {selected.Count} line(s)"
+            : $"Highlighted {selected.Count} line(s)");
+    }
+
+    private void OnClearHighlightsClick(object sender, RoutedEventArgs e)
+    {
+        _highlightedLines.Clear();
+        _onHighlightsChanged?.Invoke([]);
+        RefreshVisibleHighlights();
+        StatusChanged?.Invoke(this, "Cleared line highlights");
     }
 
     private async void OnCopyFullClick(object sender, RoutedEventArgs e)
@@ -126,6 +284,11 @@ public partial class TextFileViewerControl : UserControl
             CopySelectedLines();
             e.Handled = true;
         }
+        else if (e.Key == Key.H && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            ToggleHighlightSelectedLines();
+            e.Handled = true;
+        }
     }
 
     private void OnListSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -133,5 +296,28 @@ public partial class TextFileViewerControl : UserControl
         if (_source is null) return;
         var stats = _source.GetCacheStats();
         StatusChanged?.Invoke(this, $"Selected {lst_text_virtual.SelectedItems.Count:N0} line(s) | Cache: {stats.CachedPages}/{stats.Capacity} pages ({stats.HitRate:P0} hit)");
+    }
+
+    private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject
+    {
+        DependencyObject? current = child;
+        while (current is not null)
+        {
+            if (current is T match) return match;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) return match;
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 }

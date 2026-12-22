@@ -8,29 +8,44 @@ using TinyFileViewer.Application.Telemetry;
 using TinyFileViewer.Domain;
 using TinyFileViewer.Infrastructure.Files;
 using TinyFileViewer.Infrastructure.Parsing;
+using TinyFileViewer.Infrastructure.Persistence;
 using TinyFileViewer.Infrastructure.Services;
 using TinyFileViewer.Infrastructure.Themes;
+using TinyFileViewer.Presentation.Controls;
 
 namespace TinyFileViewer;
 
 public partial class MainWindow : Window
 {
+    private sealed class DocumentTab
+    {
+        public string Id { get; } = Guid.NewGuid().ToString("N");
+        public required string FilePath { get; init; }
+        public required FileKind Kind { get; init; }
+        public required UserControl ViewerControl { get; init; }
+        public IDisposable? Source { get; init; }
+        public string LastStatus { get; set; } = "Ready";
+    }
+
     private readonly IFileTypeDetector _fileTypeDetector = new FileTypeDetector();
     private readonly ICsvParser _csvParser = new Rfc4180CsvParser();
     private readonly IMarkdownParser _markdownParser = new SimpleMarkdownParser();
     private readonly WpfClipboardService _clipboardService = new();
     private readonly ImageCacheService _imageCache = new(16);
     private readonly IThemeManager _themeManager = new ThemeManager();
-    private readonly List<string> _recentFiles = [];
+    private readonly IAppDataStore _appDataStore = new JsonAppDataStore();
 
-    private IDisposable? _activeSource;
+    private readonly List<DocumentTab> _tabs = [];
+    private DocumentTab? _activeTab;
+    private bool _showingHome = true;
     private bool _isUpdatingCombos;
 
     public MainWindow()
     {
         InitializeComponent();
+        _appDataStore.Load();
         InitializeThemes();
-        WireStatusEvents();
+        InitializeDocumentCenter();
 
         Loaded += async (_, _) =>
         {
@@ -43,17 +58,16 @@ public partial class MainWindow : Window
 
         Closed += (_, _) =>
         {
-            _activeSource?.Dispose();
+            foreach (var tab in _tabs)
+            {
+                tab.Source?.Dispose();
+            }
+            _tabs.Clear();
             _imageCache.Clear();
         };
     }
 
     private void InitializeThemes()
-    {
-        RefreshThemeCombo();
-    }
-
-    private void RefreshThemeCombo()
     {
         _isUpdatingCombos = true;
         cmb_theme_selector.ItemsSource = _themeManager.AvailableThemes.Select(t => t.DisplayName).ToList();
@@ -61,19 +75,27 @@ public partial class MainWindow : Window
         _isUpdatingCombos = false;
     }
 
-    private void WireStatusEvents()
+    private void InitializeDocumentCenter()
     {
-        ctrl_text_viewer.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
-        ctrl_markdown_viewer.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
-        ctrl_csv_viewer.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
-        ctrl_image_viewer.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
+        ctrl_doc_center.Initialize(_appDataStore, _fileTypeDetector);
+        ctrl_doc_center.OpenFileRequested += async (_, path) => await OpenFileAsync(path);
+        ctrl_doc_center.OpenMultipleFilesRequested += async (_, paths) =>
+        {
+            foreach (string path in paths)
+            {
+                await OpenFileAsync(path);
+            }
+        };
+        ctrl_doc_center.BrowseOpenFileRequested += (_, _) => OnOpenFileClick(this, new RoutedEventArgs());
+        ctrl_doc_center.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
     }
 
     private async void OnOpenFileClick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog
         {
-            Title = "Open File",
+            Title = "Open File(s)",
+            Multiselect = true,
             Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.cs|" +
                      "Markdown (*.md;*.markdown)|*.md;*.markdown|" +
                      "CSV / TSV (*.csv;*.tsv)|*.csv;*.tsv|" +
@@ -83,7 +105,10 @@ public partial class MainWindow : Window
 
         if (dialog.ShowDialog(this) == true)
         {
-            await OpenFileAsync(dialog.FileName);
+            foreach (string file in dialog.FileNames)
+            {
+                await OpenFileAsync(file);
+            }
         }
     }
 
@@ -95,58 +120,89 @@ public partial class MainWindow : Window
             return;
         }
 
-        using var span = ViewerTelemetry.StartSpan("MainWindow.OpenFile", Path.GetFileName(filePath));
+        string fullPath = Path.GetFullPath(filePath);
+        var existing = _tabs.FirstOrDefault(t => string.Equals(t.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            ActivateTab(existing);
+            return;
+        }
+
+        using var span = ViewerTelemetry.StartSpan("MainWindow.OpenFile", Path.GetFileName(fullPath));
 
         try
         {
             lbl_status_message.Text = "Indexing & loading...";
-            _activeSource?.Dispose();
-            _activeSource = null;
+            FileKind kind = _fileTypeDetector.Detect(fullPath);
 
-            FileKind kind = _fileTypeDetector.Detect(filePath);
-            HideAllViewers();
+            UserControl viewerControl;
+            IDisposable? source = null;
 
             switch (kind)
             {
                 case FileKind.Image:
                 {
-                    var bmp = _imageCache.LoadImage(filePath);
-                    ctrl_image_viewer.LoadImage(bmp, _clipboardService);
-                    ctrl_image_viewer.Visibility = Visibility.Visible;
+                    var imgViewer = new ImageViewerControl();
+                    var bmp = _imageCache.LoadImage(fullPath);
+                    imgViewer.LoadImage(bmp, _clipboardService);
+                    viewerControl = imgViewer;
                     break;
                 }
                 case FileKind.Csv:
                 {
-                    var textSource = await PagedTextFileSource.OpenAsync(filePath);
+                    var textSource = await PagedTextFileSource.OpenAsync(fullPath);
                     var csvSource = new VirtualizedCsvSource(textSource, _csvParser);
-                    _activeSource = csvSource;
-                    ctrl_csv_viewer.LoadSource(csvSource, _csvParser, _clipboardService);
-                    ctrl_csv_viewer.Visibility = Visibility.Visible;
+                    source = csvSource;
+                    var csvViewer = new CsvViewerControl();
+                    csvViewer.LoadSource(csvSource, _csvParser, _clipboardService, _appDataStore);
+                    viewerControl = csvViewer;
                     break;
                 }
                 case FileKind.Markdown:
                 {
-                    var textSource = await PagedTextFileSource.OpenAsync(filePath);
-                    _activeSource = textSource;
-                    await ctrl_markdown_viewer.LoadSourceAsync(textSource, _markdownParser, _clipboardService);
-                    ctrl_markdown_viewer.Visibility = Visibility.Visible;
+                    var textSource = await PagedTextFileSource.OpenAsync(fullPath);
+                    source = textSource;
+                    var mdViewer = new MarkdownViewerControl();
+                    await mdViewer.LoadSourceAsync(textSource, _markdownParser, _clipboardService, _appDataStore);
+                    viewerControl = mdViewer;
                     break;
                 }
                 default:
                 {
-                    var textSource = await PagedTextFileSource.OpenAsync(filePath);
-                    _activeSource = textSource;
-                    ctrl_text_viewer.LoadSource(textSource, _clipboardService);
-                    ctrl_text_viewer.Visibility = Visibility.Visible;
+                    var textSource = await PagedTextFileSource.OpenAsync(fullPath);
+                    source = textSource;
+                    var textViewer = new TextFileViewerControl();
+                    textViewer.LoadSource(textSource, _clipboardService);
+                    viewerControl = textViewer;
                     break;
                 }
             }
 
-            lbl_file_kind.Text = kind.ToString().ToUpperInvariant();
-            badge_file_kind.Visibility = Visibility.Visible;
-            lbl_file_path.Text = filePath;
-            Title = $"Tiny File Viewer — {Path.GetFileName(filePath)}";
-            AddRecentFile(filePath);
+            var tab = new DocumentTab
+            {
+                FilePath = fullPath,
+                Kind = kind,
+                ViewerControl = viewerControl,
+                Source = source
+            };
+
+            if (viewerControl is IDocumentViewerControl docViewer)
+            {
+                docViewer.ClickToCopyEnabled = btn_click_to_copy.IsChecked == true;
+                docViewer.StatusChanged += (_, msg) =>
+                {
+                    tab.LastStatus = msg;
+                    if (!_showingHome && _activeTab == tab)
+                    {
+                        lbl_status_message.Text = msg;
+                    }
+                };
+            }
+
+            _tabs.Add(tab);
+            _appDataStore.RecordRecentDocument(fullPath, kind);
+            ctrl_doc_center.Refresh();
+            ActivateTab(tab);
         }
         catch (Exception ex)
         {
@@ -155,37 +211,174 @@ public partial class MainWindow : Window
         }
     }
 
-    private void HideAllViewers()
+    private void ActivateTab(DocumentTab tab)
     {
-        pnl_welcome.Visibility = Visibility.Collapsed;
-        ctrl_text_viewer.Visibility = Visibility.Collapsed;
-        ctrl_markdown_viewer.Visibility = Visibility.Collapsed;
-        ctrl_csv_viewer.Visibility = Visibility.Collapsed;
-        ctrl_image_viewer.Visibility = Visibility.Collapsed;
+        _activeTab = tab;
+        _showingHome = false;
+
+        ctrl_doc_center.Visibility = Visibility.Collapsed;
+        grid_tab_content.Children.Clear();
+        grid_tab_content.Children.Add(tab.ViewerControl);
+        grid_tab_content.Visibility = Visibility.Visible;
+
+        lbl_file_kind.Text = tab.Kind.ToString().ToUpperInvariant();
+        badge_file_kind.Visibility = Visibility.Visible;
+        lbl_file_path.Text = tab.FilePath;
+        lbl_status_message.Text = tab.LastStatus;
+        Title = $"Tiny File Viewer — {Path.GetFileName(tab.FilePath)}";
+
+        RenderTabStrip();
     }
 
-    private void AddRecentFile(string filePath)
+    private void ShowHome()
     {
-        _recentFiles.RemoveAll(p => string.Equals(p, filePath, StringComparison.OrdinalIgnoreCase));
-        _recentFiles.Insert(0, filePath);
-        if (_recentFiles.Count > 12)
-        {
-            _recentFiles.RemoveAt(_recentFiles.Count - 1);
-        }
+        _showingHome = true;
+        grid_tab_content.Visibility = Visibility.Collapsed;
+        ctrl_doc_center.Refresh();
+        ctrl_doc_center.Visibility = Visibility.Visible;
 
-        _isUpdatingCombos = true;
-        cmb_recent_files.ItemsSource = _recentFiles.ToList();
-        cmb_recent_files.SelectedItem = filePath;
-        _isUpdatingCombos = false;
+        badge_file_kind.Visibility = Visibility.Collapsed;
+        lbl_file_path.Text = "Document Center";
+        lbl_status_message.Text = _tabs.Count == 0 ? "Ready" : $"{_tabs.Count} open tab(s)";
+        Title = "Tiny File Viewer — Document Center";
+
+        RenderTabStrip();
     }
 
-    private async void OnRecentFileSelected(object sender, SelectionChangedEventArgs e)
+    private void CloseTab(DocumentTab tab)
     {
-        if (_isUpdatingCombos) return;
-        if (cmb_recent_files.SelectedItem is string path)
+        int index = _tabs.IndexOf(tab);
+        if (index < 0) return;
+
+        _tabs.RemoveAt(index);
+        if (_activeTab == tab)
         {
-            await OpenFileAsync(path);
+            grid_tab_content.Children.Clear();
         }
+        tab.Source?.Dispose();
+
+        if (_tabs.Count == 0)
+        {
+            _activeTab = null;
+            ShowHome();
+            return;
+        }
+
+        if (_activeTab == tab)
+        {
+            int nextIndex = Math.Min(index, _tabs.Count - 1);
+            ActivateTab(_tabs[nextIndex]);
+        }
+        else
+        {
+            RenderTabStrip();
+        }
+    }
+
+    private void RenderTabStrip()
+    {
+        sp_document_tabs.Children.Clear();
+        border_tab_strip.Visibility = _tabs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_tabs.Count == 0) return;
+
+        var homeBtn = new Button
+        {
+            Content = "Home",
+            Style = (Style)FindResource(_showingHome ? "sc_btn_primary" : "sc_btn"),
+            Padding = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        homeBtn.Click += (_, _) => ShowHome();
+        sp_document_tabs.Children.Add(homeBtn);
+
+        foreach (var tab in _tabs)
+        {
+            bool isActive = !_showingHome && _activeTab == tab;
+
+            var pill = new Border
+            {
+                CornerRadius = new CornerRadius(5),
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 6, 0),
+                Padding = new Thickness(8, 3, 4, 3),
+                ToolTip = tab.FilePath
+            };
+            pill.SetResourceReference(Border.BackgroundProperty, isActive ? "BgSelectedBrush" : "BgElevatedBrush");
+            pill.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBrush" : "BorderSubtleBrush");
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            var titleBtn = new Button
+            {
+                Content = Path.GetFileName(tab.FilePath),
+                Background = System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(2, 1, 2, 1),
+                FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            titleBtn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+            titleBtn.Click += (_, _) => ActivateTab(tab);
+
+            var pinBtn = new Button
+            {
+                Content = "Pin",
+                Style = (Style)FindResource("sc_btn"),
+                Padding = new Thickness(5, 1, 5, 1),
+                FontSize = 10,
+                Margin = new Thickness(4, 0, 0, 0),
+                ToolTip = "Pin to active Document Center group"
+            };
+            pinBtn.Click += (_, _) =>
+            {
+                string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.State.PinnedGroups.FirstOrDefault()?.Id;
+                if (groupId is not null)
+                {
+                    _appDataStore.PinFileToGroup(groupId, tab.FilePath);
+                    lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
+                }
+            };
+
+            var closeBtn = new Button
+            {
+                Content = "×",
+                Background = System.Windows.Media.Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(2, 0, 0, 0),
+                FontWeight = FontWeights.Bold,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = "Close tab"
+            };
+            closeBtn.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
+            closeBtn.Click += (_, _) => CloseTab(tab);
+
+            row.Children.Add(titleBtn);
+            row.Children.Add(pinBtn);
+            row.Children.Add(closeBtn);
+            pill.Child = row;
+            sp_document_tabs.Children.Add(pill);
+        }
+    }
+
+    private void OnHomeClick(object sender, RoutedEventArgs e) => ShowHome();
+
+    private void OnClickToCopyToggled(object sender, RoutedEventArgs e)
+    {
+        bool enabled = btn_click_to_copy.IsChecked == true;
+        btn_click_to_copy.Content = enabled ? "Click to Copy: ON" : "Click to Copy: OFF";
+
+        foreach (var tab in _tabs)
+        {
+            if (tab.ViewerControl is IDocumentViewerControl viewer)
+            {
+                viewer.ClickToCopyEnabled = enabled;
+            }
+        }
+
+        lbl_status_message.Text = enabled
+            ? "Click to Copy ON: click any cell/row, image, or section to copy"
+            : "Click to Copy OFF";
     }
 
     private void OnThemeSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -197,7 +390,7 @@ public partial class MainWindow : Window
             if (theme is not null)
             {
                 _themeManager.ApplyTheme(theme.Name);
-                ctrl_markdown_viewer.RefreshTheme();
+                RefreshAllTabThemes();
                 lbl_status_message.Text = $"Theme switched to {theme.DisplayName}";
             }
         }
@@ -218,13 +411,24 @@ public partial class MainWindow : Window
                 string name = Path.GetFileNameWithoutExtension(dialog.FileName);
                 var info = _themeManager.RegisterCustomTheme(name, name, dialog.FileName);
                 _themeManager.ApplyTheme(info.Name);
-                RefreshThemeCombo();
-                ctrl_markdown_viewer.RefreshTheme();
+                InitializeThemes();
+                RefreshAllTabThemes();
                 lbl_status_message.Text = $"Loaded custom theme '{info.DisplayName}'";
             }
             catch (Exception ex)
             {
                 MessageBox.Show(this, ex.Message, "Invalid Theme File", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private void RefreshAllTabThemes()
+    {
+        foreach (var tab in _tabs)
+        {
+            if (tab.ViewerControl is IDocumentViewerControl viewer)
+            {
+                viewer.RefreshTheme();
             }
         }
     }
@@ -239,7 +443,10 @@ public partial class MainWindow : Window
     {
         if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
         {
-            await OpenFileAsync(files[0]);
+            foreach (string file in files)
+            {
+                await OpenFileAsync(file);
+            }
         }
     }
 }

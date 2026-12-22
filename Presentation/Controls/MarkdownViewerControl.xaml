@@ -15,11 +15,23 @@
                 <Button x:Name="btn_md_mode_rendered" Content="Rendered" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnShowRenderedClick"/>
                 <Button x:Name="btn_md_mode_raw" Content="Raw (Virtualized)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnShowRawClick"/>
 
-                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
                 <Button x:Name="btn_md_copy_full" Content="Copy Full Markdown" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnCopyFullClick"/>
                 <Button x:Name="btn_md_copy_sel" Content="Copy Selected" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnCopySelectedClick"/>
                 <Button x:Name="btn_md_select_all" Content="Select All" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnSelectAllClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_md_highlight_section" Content="Highlight Section" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightSectionClick" ToolTip="Toggle highlight on active/clicked section (Ctrl+H)"/>
+                <Button x:Name="btn_md_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnClearHighlightsClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_md_zoom_out" Content="−" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomOutClick"/>
+                <TextBlock x:Name="lbl_md_zoom" Text="100%" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="6,0" MinWidth="40" TextAlignment="Center"/>
+                <Button x:Name="btn_md_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick"/>
+                <Button x:Name="btn_md_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomResetClick"/>
             </WrapPanel>
         </Border>
 
@@ -30,7 +42,23 @@
                                   Background="{DynamicResource BgPrimaryBrush}"
                                   Foreground="{DynamicResource TextPrimaryBrush}"
                                   IsToolBarVisible="False"
-                                  VerticalScrollBarVisibility="Auto"/>
+                                  VerticalScrollBarVisibility="Auto"
+                                  PreviewMouseWheel="OnViewerPreviewMouseWheel"
+                                  PreviewMouseDown="OnViewerPreviewMouseDown"
+                                  PreviewMouseMove="OnViewerPreviewMouseMove"
+                                  PreviewMouseUp="OnViewerPreviewMouseUp"
+                                  PreviewMouseLeftButtonUp="OnViewerPreviewMouseLeftButtonUp"
+                                  PreviewMouseRightButtonDown="OnViewerPreviewMouseRightButtonDown"
+                                  PreviewKeyDown="OnViewerPreviewKeyDown">
+            <FlowDocumentScrollViewer.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Toggle Highlight Section (Ctrl+H)" Click="OnToggleHighlightSectionClick"/>
+                    <MenuItem Header="Copy Section" Click="OnCopyContextSectionClick"/>
+                    <Separator/>
+                    <MenuItem Header="Clear Section Highlights" Click="OnClearHighlightsClick"/>
+                </ContextMenu>
+            </FlowDocumentScrollViewer.ContextMenu>
+        </FlowDocumentScrollViewer>
 
         <!-- Virtualized Raw View -->
         <controls:TextFileViewerControl x:Name="ctrl_md_raw"

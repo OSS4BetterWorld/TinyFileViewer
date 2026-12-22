@@ -55,3 +55,25 @@ public interface IThemeManager
     void ApplyTheme(string themeName);
     ThemeInfo RegisterCustomTheme(string name, string displayName, string xamlFilePath);
 }
+
+public interface IAppDataStore
+{
+    AppDataState State { get; }
+    void Load();
+    void Save();
+    void RecordRecentDocument(string filePath, FileKind kind);
+    void RemoveRecentDocument(string filePath);
+    void ClearRecentDocuments();
+
+    PinnedDocumentGroup CreatePinnedGroup(string name);
+    void DeletePinnedGroup(string groupId);
+    void RenamePinnedGroup(string groupId, string newName);
+    void PinFileToGroup(string groupId, string filePath);
+    void UnpinFileFromGroup(string groupId, string filePath);
+
+    CsvHighlightData GetCsvHighlights(string filePath);
+    void SaveCsvHighlights(string filePath, CsvHighlightData data);
+
+    MarkdownHighlightData GetMarkdownHighlights(string filePath);
+    void SaveMarkdownHighlights(string filePath, MarkdownHighlightData data);
+}

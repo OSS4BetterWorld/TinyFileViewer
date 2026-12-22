@@ -1,19 +1,34 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using TinyFileViewer.Application.Interfaces;
+using TinyFileViewer.Domain;
 using TinyFileViewer.Infrastructure.Files;
 using TinyFileViewer.Presentation.Virtualization;
 
 namespace TinyFileViewer.Presentation.Controls;
 
-public partial class CsvViewerControl : UserControl
+public partial class CsvViewerControl : UserControl, IDocumentViewerControl
 {
     private VirtualizedCsvSource? _csvSource;
     private ICsvParser? _parser;
     private IClipboardService? _clipboard;
+    private IAppDataStore? _appData;
 
+    private readonly HashSet<int> _highlightedRows = [];
+    private readonly HashSet<CsvCellCoord> _highlightedCells = [];
+
+    private double _zoom = 1.0;
+    private bool _isPanning;
+    private Point _panStart;
+    private double _panStartH;
+    private double _panStartV;
+    private ScrollViewer? _gridScrollViewer;
+
+    public bool ClickToCopyEnabled { get; set; }
     public event EventHandler<string>? StatusChanged;
 
     public CsvViewerControl()
@@ -21,11 +36,27 @@ public partial class CsvViewerControl : UserControl
         InitializeComponent();
     }
 
-    public void LoadSource(VirtualizedCsvSource csvSource, ICsvParser parser, IClipboardService clipboard)
+    public void RefreshTheme() => RefreshVisibleHighlights();
+
+    public void LoadSource(
+        VirtualizedCsvSource csvSource,
+        ICsvParser parser,
+        IClipboardService clipboard,
+        IAppDataStore? appData = null)
     {
         _csvSource = csvSource;
         _parser = parser;
         _clipboard = clipboard;
+        _appData = appData;
+
+        _highlightedRows.Clear();
+        _highlightedCells.Clear();
+        if (_appData is not null)
+        {
+            var saved = _appData.GetCsvHighlights(csvSource.FilePath);
+            foreach (int r in saved.HighlightedRows) _highlightedRows.Add(r);
+            foreach (var c in saved.HighlightedCells) _highlightedCells.Add(c);
+        }
 
         dg_csv_virtual.Columns.Clear();
         for (int i = 0; i < csvSource.Headers.Count; i++)
@@ -48,6 +79,209 @@ public partial class CsvViewerControl : UserControl
         string delimLabel = csvSource.Delimiter == '\t' ? "TAB" : $"'{csvSource.Delimiter}'";
         lbl_csv_info.Text = $"{csvSource.DataRowCount:N0} rows × {csvSource.ColumnCount} cols | Delim: {delimLabel}";
         StatusChanged?.Invoke(this, $"Loaded CSV: {csvSource.DataRowCount:N0} rows, {csvSource.ColumnCount} columns");
+    }
+
+    private void SetZoom(double newZoom)
+    {
+        _zoom = Math.Clamp(newZoom, 0.5, 2.5);
+        scale_csv.ScaleX = _zoom;
+        scale_csv.ScaleY = _zoom;
+        lbl_csv_zoom.Text = $"{_zoom * 100:F0}%";
+    }
+
+    private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(_zoom * 1.15);
+    private void OnZoomOutClick(object sender, RoutedEventArgs e) => SetZoom(_zoom / 1.15);
+    private void OnZoomResetClick(object sender, RoutedEventArgs e) => SetZoom(1.0);
+
+    private void OnGridPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            SetZoom(e.Delta > 0 ? _zoom * 1.1 : _zoom / 1.1);
+            e.Handled = true;
+        }
+    }
+
+    private void OnGridPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            _gridScrollViewer ??= FindVisualChild<ScrollViewer>(dg_csv_virtual);
+            if (_gridScrollViewer is not null)
+            {
+                _isPanning = true;
+                _panStart = e.GetPosition(dg_csv_virtual);
+                _panStartH = _gridScrollViewer.HorizontalOffset;
+                _panStartV = _gridScrollViewer.VerticalOffset;
+                dg_csv_virtual.Cursor = Cursors.ScrollAll;
+                dg_csv_virtual.CaptureMouse();
+                e.Handled = true;
+            }
+        }
+    }
+
+    private void OnGridPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isPanning || _gridScrollViewer is null) return;
+        Point current = e.GetPosition(dg_csv_virtual);
+        _gridScrollViewer.ScrollToHorizontalOffset(_panStartH - (current.X - _panStart.X));
+        _gridScrollViewer.ScrollToVerticalOffset(_panStartV - (current.Y - _panStart.Y));
+    }
+
+    private void OnGridPreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle && _isPanning)
+        {
+            _isPanning = false;
+            dg_csv_virtual.ReleaseMouseCapture();
+            dg_csv_virtual.Cursor = Cursors.Arrow;
+            e.Handled = true;
+        }
+    }
+
+    private void OnGridPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!ClickToCopyEnabled || _csvSource is null || _parser is null || _clipboard is null) return;
+        if (e.OriginalSource is not DependencyObject dep) return;
+
+        var cell = FindVisualParent<DataGridCell>(dep);
+        if (cell is not null && cell.DataContext is CsvRowProxy rowProxy && cell.Column is not null)
+        {
+            int colIdx = cell.Column.DisplayIndex;
+            string value = rowProxy[colIdx];
+            _clipboard.SetText(value);
+            StatusChanged?.Invoke(this, $"Copied cell ({rowProxy.RowNumber}, {colIdx + 1}): {TruncatePreview(value)}");
+            return;
+        }
+
+        var rowHeader = FindVisualParent<DataGridRowHeader>(dep);
+        if (rowHeader is not null && rowHeader.DataContext is CsvRowProxy headerRowProxy)
+        {
+            var fullRow = _csvSource.GetRow(headerRowProxy.RowIndex);
+            string formatted = _parser.FormatRows([fullRow], _csvSource.Delimiter);
+            _clipboard.SetText(formatted);
+            StatusChanged?.Invoke(this, $"Copied row {headerRowProxy.RowNumber:N0}");
+        }
+    }
+
+    private void OnLoadingRow(object? sender, DataGridRowEventArgs e)
+    {
+        Dispatcher.BeginInvoke(() => ApplyHighlightToRow(e.Row), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void ApplyHighlightToRow(DataGridRow row)
+    {
+        if (row.Item is not CsvRowProxy proxy) return;
+
+        Brush? highlightBrush = TryFindResource("HighlightBgBrush") as Brush;
+        if (_highlightedRows.Contains(proxy.RowIndex) && highlightBrush is not null)
+        {
+            row.Background = highlightBrush;
+        }
+        else
+        {
+            row.ClearValue(Control.BackgroundProperty);
+        }
+
+        for (int i = 0; i < dg_csv_virtual.Columns.Count; i++)
+        {
+            var col = dg_csv_virtual.Columns[i];
+            if (col.GetCellContent(row)?.Parent is DataGridCell cell)
+            {
+                if (_highlightedCells.Contains(new CsvCellCoord(proxy.RowIndex, col.DisplayIndex)) && highlightBrush is not null)
+                {
+                    cell.Background = highlightBrush;
+                }
+                else
+                {
+                    cell.ClearValue(Control.BackgroundProperty);
+                }
+            }
+        }
+    }
+
+    private void RefreshVisibleHighlights()
+    {
+        for (int i = 0; i < dg_csv_virtual.Items.Count; i++)
+        {
+            if (dg_csv_virtual.ItemContainerGenerator.ContainerFromIndex(i) is DataGridRow row)
+            {
+                ApplyHighlightToRow(row);
+            }
+        }
+    }
+
+    private void OnToggleHighlightCellsClick(object sender, RoutedEventArgs e) => ToggleHighlightSelectedCells();
+
+    private void ToggleHighlightSelectedCells()
+    {
+        if (_csvSource is null || dg_csv_virtual.SelectedCells.Count == 0) return;
+
+        var coords = dg_csv_virtual.SelectedCells
+            .Where(c => c.Item is CsvRowProxy && c.Column is not null)
+            .Select(c => new CsvCellCoord(((CsvRowProxy)c.Item).RowIndex, c.Column.DisplayIndex))
+            .Distinct()
+            .ToList();
+
+        if (coords.Count == 0) return;
+
+        bool allHighlighted = coords.All(c => _highlightedCells.Contains(c));
+        foreach (var coord in coords)
+        {
+            if (allHighlighted) _highlightedCells.Remove(coord);
+            else _highlightedCells.Add(coord);
+        }
+
+        SaveHighlights();
+        RefreshVisibleHighlights();
+        StatusChanged?.Invoke(this, allHighlighted
+            ? $"Removed highlight from {coords.Count} cell(s)"
+            : $"Highlighted {coords.Count} cell(s)");
+    }
+
+    private void OnToggleHighlightRowsClick(object sender, RoutedEventArgs e)
+    {
+        if (_csvSource is null || dg_csv_virtual.SelectedCells.Count == 0) return;
+
+        var rowIndices = dg_csv_virtual.SelectedCells
+            .Where(c => c.Item is CsvRowProxy)
+            .Select(c => ((CsvRowProxy)c.Item).RowIndex)
+            .Distinct()
+            .ToList();
+
+        if (rowIndices.Count == 0) return;
+
+        bool allHighlighted = rowIndices.All(r => _highlightedRows.Contains(r));
+        foreach (int r in rowIndices)
+        {
+            if (allHighlighted) _highlightedRows.Remove(r);
+            else _highlightedRows.Add(r);
+        }
+
+        SaveHighlights();
+        RefreshVisibleHighlights();
+        StatusChanged?.Invoke(this, allHighlighted
+            ? $"Removed highlight from {rowIndices.Count} row(s)"
+            : $"Highlighted {rowIndices.Count} row(s)");
+    }
+
+    private void OnClearHighlightsClick(object sender, RoutedEventArgs e)
+    {
+        _highlightedRows.Clear();
+        _highlightedCells.Clear();
+        SaveHighlights();
+        RefreshVisibleHighlights();
+        StatusChanged?.Invoke(this, "Cleared all CSV highlights");
+    }
+
+    private void SaveHighlights()
+    {
+        if (_csvSource is null || _appData is null) return;
+        _appData.SaveCsvHighlights(_csvSource.FilePath, new CsvHighlightData
+        {
+            HighlightedRows = [.. _highlightedRows],
+            HighlightedCells = [.. _highlightedCells]
+        });
     }
 
     private async void OnCopyFullClick(object sender, RoutedEventArgs e)
@@ -116,6 +350,11 @@ public partial class CsvViewerControl : UserControl
             CopySelectedCellsOrRows();
             e.Handled = true;
         }
+        else if (e.Key == Key.H && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            ToggleHighlightSelectedCells();
+            e.Handled = true;
+        }
     }
 
     private void OnSelectedCellsChanged(object sender, SelectedCellsChangedEventArgs e)
@@ -123,5 +362,34 @@ public partial class CsvViewerControl : UserControl
         if (_csvSource is null) return;
         var stats = _csvSource.GetCacheStats();
         StatusChanged?.Invoke(this, $"Selected {dg_csv_virtual.SelectedCells.Count:N0} cell(s) | Row Cache: {stats.CachedPages}/{stats.Capacity} ({stats.HitRate:P0} hit)");
+    }
+
+    private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject
+    {
+        DependencyObject? current = child;
+        while (current is not null)
+        {
+            if (current is T match) return match;
+            current = VisualTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T match) return match;
+            var nested = FindVisualChild<T>(child);
+            if (nested is not null) return nested;
+        }
+        return null;
+    }
+
+    private static string TruncatePreview(string value)
+    {
+        string singleLine = value.Replace("\r", " ").Replace("\n", " ");
+        return singleLine.Length <= 40 ? singleLine : singleLine[..37] + "...";
     }
 }

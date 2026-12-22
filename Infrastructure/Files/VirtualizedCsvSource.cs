@@ -14,6 +14,7 @@ public sealed class VirtualizedCsvSource : IDisposable
     private readonly ICsvParser _parser;
     private readonly IPageCache<int, IReadOnlyList<string>> _rowCache;
 
+    public string FilePath => _fileSource.FilePath;
     public char Delimiter { get; }
     public IReadOnlyList<string> Headers { get; }
     public int DataRowCount => Math.Max(0, _fileSource.LineCount - 1);

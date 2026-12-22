@@ -20,6 +20,20 @@
                           VerticalAlignment="Center"
                           Margin="10,0,6,0"
                           Tag="sc_checkbox"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_csv_highlight_cell" Content="Highlight Cell(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightCellsClick" ToolTip="Toggle highlight on selected cells (Ctrl+H)"/>
+                <Button x:Name="btn_csv_highlight_row" Content="Highlight Row(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightRowsClick" ToolTip="Toggle highlight on selected rows"/>
+                <Button x:Name="btn_csv_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnClearHighlightsClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_csv_zoom_out" Content="−" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomOutClick"/>
+                <TextBlock x:Name="lbl_csv_zoom" Text="100%" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="6,0" MinWidth="40" TextAlignment="Center"/>
+                <Button x:Name="btn_csv_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick"/>
+                <Button x:Name="btn_csv_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomResetClick"/>
+
                 <Border x:Name="badge_csv_info" Style="{StaticResource sc_badge}" Tag="sc_badge">
                     <TextBlock x:Name="lbl_csv_info" Text="CSV" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
                 </Border>
@@ -38,8 +52,25 @@
                   SelectionMode="Extended"
                   HeadersVisibility="All"
                   RowHeaderWidth="56"
+                  LoadingRow="OnLoadingRow"
+                  PreviewMouseWheel="OnGridPreviewMouseWheel"
+                  PreviewMouseDown="OnGridPreviewMouseDown"
+                  PreviewMouseMove="OnGridPreviewMouseMove"
+                  PreviewMouseUp="OnGridPreviewMouseUp"
+                  PreviewMouseLeftButtonUp="OnGridPreviewMouseLeftButtonUp"
                   PreviewKeyDown="OnGridPreviewKeyDown"
                   SelectedCellsChanged="OnSelectedCellsChanged">
+            <DataGrid.LayoutTransform>
+                <ScaleTransform x:Name="scale_csv" ScaleX="1" ScaleY="1"/>
+            </DataGrid.LayoutTransform>
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Toggle Highlight Cell(s) (Ctrl+H)" Click="OnToggleHighlightCellsClick"/>
+                    <MenuItem Header="Toggle Highlight Row(s)" Click="OnToggleHighlightRowsClick"/>
+                    <Separator/>
+                    <MenuItem Header="Clear All Highlights" Click="OnClearHighlightsClick"/>
+                </ContextMenu>
+            </DataGrid.ContextMenu>
             <DataGrid.ColumnHeaderStyle>
                 <Style TargetType="DataGridColumnHeader">
                     <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}"/>

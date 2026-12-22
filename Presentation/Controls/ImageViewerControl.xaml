@@ -25,6 +25,7 @@
                 <Button x:Name="btn_img_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick"/>
                 <Button x:Name="btn_img_zoom_100" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomActualClick"/>
                 <Button x:Name="btn_img_zoom_fit" Content="Fit" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomFitClick"/>
+                <ToggleButton x:Name="btn_img_pan_mode" Content="Pan" Style="{StaticResource sc_toggle_btn}" Tag="sc_toggle_btn" Margin="4,0,0,0" ToolTip="Toggle Left-Drag Pan (or hold Middle Mouse / Spacebar)" Checked="OnPanModeChanged" Unchecked="OnPanModeChanged"/>
 
                 <Border x:Name="badge_img_selection" Style="{StaticResource sc_badge}" Tag="sc_badge">
                     <TextBlock x:Name="lbl_img_selection" Text="Drag on image to select region" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
@@ -44,7 +45,9 @@
                   Cursor="Cross"
                   MouseLeftButtonDown="OnCanvasMouseDown"
                   MouseMove="OnCanvasMouseMove"
-                  MouseLeftButtonUp="OnCanvasMouseUp">
+                  MouseLeftButtonUp="OnCanvasMouseUp"
+                  PreviewMouseDown="OnCanvasPreviewMouseDown"
+                  PreviewMouseUp="OnCanvasPreviewMouseUp">
                 <Grid.LayoutTransform>
                     <ScaleTransform x:Name="scale_image" ScaleX="1" ScaleY="1"/>
                 </Grid.LayoutTransform>

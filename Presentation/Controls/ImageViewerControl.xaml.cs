@@ -8,21 +8,28 @@ using TinyFileViewer.Infrastructure.Services;
 
 namespace TinyFileViewer.Presentation.Controls;
 
-public partial class ImageViewerControl : UserControl
+public partial class ImageViewerControl : UserControl, IDocumentViewerControl
 {
     private BitmapSource? _bitmap;
     private WpfClipboardService? _clipboard;
     private double _zoom = 1.0;
-    private bool _isDragging;
+    private bool _isDraggingSelection;
+    private bool _isPanning;
     private Point _dragStart;
+    private Point _panStartScreen;
+    private double _panStartHOffset;
+    private double _panStartVOffset;
     private ImageRegion _currentRegion;
 
+    public bool ClickToCopyEnabled { get; set; }
     public event EventHandler<string>? StatusChanged;
 
     public ImageViewerControl()
     {
         InitializeComponent();
     }
+
+    public void RefreshTheme() { }
 
     public void LoadImage(BitmapSource bitmap, WpfClipboardService clipboard)
     {
@@ -62,6 +69,12 @@ public partial class ImageViewerControl : UserControl
     private void OnZoomActualClick(object sender, RoutedEventArgs e) => SetZoom(1.0);
     private void OnZoomFitClick(object sender, RoutedEventArgs e) => FitToWindow();
 
+    private void OnPanModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (grid_image_canvas is null) return;
+        grid_image_canvas.Cursor = btn_img_pan_mode.IsChecked == true ? Cursors.Hand : Cursors.Cross;
+    }
+
     private void OnPreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
@@ -71,11 +84,43 @@ public partial class ImageViewerControl : UserControl
         }
     }
 
+    private void OnCanvasPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_bitmap is null) return;
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            StartPan(e.GetPosition(sv_image_scroll));
+            e.Handled = true;
+        }
+    }
+
+    private void OnCanvasPreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Middle && _isPanning)
+        {
+            StopPan();
+            e.Handled = true;
+        }
+    }
+
     private void OnCanvasMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (_bitmap is null) return;
         Focus();
-        _isDragging = true;
+
+        if (ClickToCopyEnabled)
+        {
+            OnCopyFullImageClick(sender, e);
+            return;
+        }
+
+        if (btn_img_pan_mode.IsChecked == true || Keyboard.IsKeyDown(Key.Space))
+        {
+            StartPan(e.GetPosition(sv_image_scroll));
+            return;
+        }
+
+        _isDraggingSelection = true;
         _dragStart = e.GetPosition(grid_image_canvas);
         grid_image_canvas.CaptureMouse();
         UpdateSelection(_dragStart, _dragStart);
@@ -83,18 +128,51 @@ public partial class ImageViewerControl : UserControl
 
     private void OnCanvasMouseMove(object sender, MouseEventArgs e)
     {
-        if (!_isDragging || _bitmap is null) return;
-        Point current = e.GetPosition(grid_image_canvas);
-        UpdateSelection(_dragStart, current);
+        if (_isPanning)
+        {
+            Point current = e.GetPosition(sv_image_scroll);
+            double dx = current.X - _panStartScreen.X;
+            double dy = current.Y - _panStartScreen.Y;
+            sv_image_scroll.ScrollToHorizontalOffset(_panStartHOffset - dx);
+            sv_image_scroll.ScrollToVerticalOffset(_panStartVOffset - dy);
+            return;
+        }
+
+        if (!_isDraggingSelection || _bitmap is null) return;
+        Point pos = e.GetPosition(grid_image_canvas);
+        UpdateSelection(_dragStart, pos);
     }
 
     private void OnCanvasMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (!_isDragging) return;
-        _isDragging = false;
+        if (_isPanning)
+        {
+            StopPan();
+            return;
+        }
+
+        if (!_isDraggingSelection) return;
+        _isDraggingSelection = false;
         grid_image_canvas.ReleaseMouseCapture();
         Point end = e.GetPosition(grid_image_canvas);
         UpdateSelection(_dragStart, end);
+    }
+
+    private void StartPan(Point startScreen)
+    {
+        _isPanning = true;
+        _panStartScreen = startScreen;
+        _panStartHOffset = sv_image_scroll.HorizontalOffset;
+        _panStartVOffset = sv_image_scroll.VerticalOffset;
+        grid_image_canvas.Cursor = Cursors.ScrollAll;
+        grid_image_canvas.CaptureMouse();
+    }
+
+    private void StopPan()
+    {
+        _isPanning = false;
+        grid_image_canvas.ReleaseMouseCapture();
+        grid_image_canvas.Cursor = btn_img_pan_mode.IsChecked == true ? Cursors.Hand : Cursors.Cross;
     }
 
     private void UpdateSelection(Point start, Point end)
