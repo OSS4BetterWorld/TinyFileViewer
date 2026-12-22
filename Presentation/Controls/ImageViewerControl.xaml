@@ -1,10 +1,34 @@
 <UserControl x:Class="TinyFileViewer.Presentation.Controls.ImageViewerControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:TinyFileViewer.Presentation.Controls"
              x:Name="ctrl_image_viewer"
              Tag="sc_image_viewer"
              Focusable="True"
              KeyDown="OnControlKeyDown">
+    <UserControl.Resources>
+        <!-- Lightweight checkerboard tile to make alpha transparency visible during editing -->
+        <DrawingBrush x:Key="CheckerboardBrush" Viewport="0,0,16,16" ViewportUnits="Absolute" TileMode="Tile">
+            <DrawingBrush.Drawing>
+                <DrawingGroup>
+                    <GeometryDrawing Brush="#CCCCCC">
+                        <GeometryDrawing.Geometry>
+                            <RectangleGeometry Rect="0,0,16,16"/>
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                    <GeometryDrawing Brush="#999999">
+                        <GeometryDrawing.Geometry>
+                            <GeometryGroup>
+                                <RectangleGeometry Rect="0,0,8,8"/>
+                                <RectangleGeometry Rect="8,8,8,8"/>
+                            </GeometryGroup>
+                        </GeometryDrawing.Geometry>
+                    </GeometryDrawing>
+                </DrawingGroup>
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
+    </UserControl.Resources>
+
     <Grid Background="{DynamicResource BgPrimaryBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -33,40 +57,58 @@
             </WrapPanel>
         </Border>
 
-        <!-- Scrollable Zoomable Image + Selection Overlay -->
-        <ScrollViewer x:Name="sv_image_scroll"
-                      Grid.Row="1"
-                      HorizontalScrollBarVisibility="Auto"
-                      VerticalScrollBarVisibility="Auto"
-                      PreviewMouseWheel="OnPreviewMouseWheel">
-            <Grid x:Name="grid_image_canvas"
-                  HorizontalAlignment="Center"
-                  VerticalAlignment="Center"
-                  Cursor="Cross"
-                  MouseLeftButtonDown="OnCanvasMouseDown"
-                  MouseMove="OnCanvasMouseMove"
-                  MouseLeftButtonUp="OnCanvasMouseUp"
-                  PreviewMouseDown="OnCanvasPreviewMouseDown"
-                  PreviewMouseUp="OnCanvasPreviewMouseUp">
-                <Grid.LayoutTransform>
-                    <ScaleTransform x:Name="scale_image" ScaleX="1" ScaleY="1"/>
-                </Grid.LayoutTransform>
+        <!-- Canvas + Optional Collapsible Image Editor Sidebar -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition x:Name="col_img_editor_sidebar" Width="0"/>
+            </Grid.ColumnDefinitions>
 
-                <Image x:Name="img_viewer_surface"
-                       Tag="sc_image_surface"
-                       Stretch="None"
-                       RenderOptions.BitmapScalingMode="HighQuality"/>
+            <!-- Scrollable Zoomable Image + Selection Overlay -->
+            <ScrollViewer x:Name="sv_image_scroll"
+                          Grid.Column="0"
+                          HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto"
+                          PreviewMouseWheel="OnPreviewMouseWheel">
+                <Grid x:Name="grid_image_canvas"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Cursor="Cross"
+                      MouseLeftButtonDown="OnCanvasMouseDown"
+                      MouseMove="OnCanvasMouseMove"
+                      MouseLeftButtonUp="OnCanvasMouseUp"
+                      PreviewMouseDown="OnCanvasPreviewMouseDown"
+                      PreviewMouseUp="OnCanvasPreviewMouseUp">
+                    <Grid.LayoutTransform>
+                        <ScaleTransform x:Name="scale_image" ScaleX="1" ScaleY="1"/>
+                    </Grid.LayoutTransform>
 
-                <Canvas x:Name="canvas_image_overlay" IsHitTestVisible="False">
-                    <Rectangle x:Name="rect_image_selection"
-                               Tag="sc_selection_rect"
-                               Visibility="Collapsed"
-                               Fill="{DynamicResource SelectionOverlayBrush}"
-                               Stroke="{DynamicResource AccentBrush}"
-                               StrokeThickness="2"
-                               StrokeDashArray="4 2"/>
-                </Canvas>
-            </Grid>
-        </ScrollViewer>
+                    <Border x:Name="border_img_checkerboard"
+                            Tag="sc_img_checkerboard"
+                            Background="{StaticResource CheckerboardBrush}"
+                            Visibility="Collapsed"/>
+
+                    <Image x:Name="img_viewer_surface"
+                           Tag="sc_image_surface"
+                           Stretch="None"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                    <Canvas x:Name="canvas_image_overlay" IsHitTestVisible="False">
+                        <Rectangle x:Name="rect_image_selection"
+                                   Tag="sc_selection_rect"
+                                   Visibility="Collapsed"
+                                   Fill="{DynamicResource SelectionOverlayBrush}"
+                                   Stroke="{DynamicResource AccentBrush}"
+                                   StrokeThickness="2"
+                                   StrokeDashArray="4 2"/>
+                    </Canvas>
+                </Grid>
+            </ScrollViewer>
+
+            <!-- Docked Image Editor Panel (20 Operations) -->
+            <controls:ImageEditorPanelControl x:Name="ctrl_image_editor"
+                                              Grid.Column="1"
+                                              Visibility="Collapsed"/>
+        </Grid>
     </Grid>
 </UserControl>

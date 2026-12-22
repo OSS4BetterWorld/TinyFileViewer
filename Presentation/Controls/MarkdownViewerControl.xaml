@@ -14,6 +14,15 @@
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="btn_md_mode_rendered" Content="Rendered" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnShowRenderedClick"/>
                 <Button x:Name="btn_md_mode_raw" Content="Raw (Virtualized)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnShowRawClick"/>
+                <ToggleButton x:Name="btn_md_split_preview"
+                              Content="Split Preview"
+                              Style="{StaticResource sc_toggle_btn}"
+                              Tag="sc_toggle_btn"
+                              IsChecked="True"
+                              Visibility="Collapsed"
+                              Checked="OnSplitPreviewToggled"
+                              Unchecked="OnSplitPreviewToggled"
+                              ToolTip="Show live rendered Markdown preview beside editor"/>
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
@@ -35,34 +44,51 @@
             </WrapPanel>
         </Border>
 
-        <!-- Rendered Markdown View -->
-        <FlowDocumentScrollViewer x:Name="fdsv_markdown"
-                                  Grid.Row="1"
-                                  Tag="sc_flow_viewer"
-                                  Background="{DynamicResource BgPrimaryBrush}"
-                                  Foreground="{DynamicResource TextPrimaryBrush}"
-                                  IsToolBarVisible="False"
-                                  VerticalScrollBarVisibility="Auto"
-                                  PreviewMouseWheel="OnViewerPreviewMouseWheel"
-                                  PreviewMouseDown="OnViewerPreviewMouseDown"
-                                  PreviewMouseMove="OnViewerPreviewMouseMove"
-                                  PreviewMouseUp="OnViewerPreviewMouseUp"
-                                  PreviewMouseLeftButtonUp="OnViewerPreviewMouseLeftButtonUp"
-                                  PreviewMouseRightButtonDown="OnViewerPreviewMouseRightButtonDown"
-                                  PreviewKeyDown="OnViewerPreviewKeyDown">
-            <FlowDocumentScrollViewer.ContextMenu>
-                <ContextMenu>
-                    <MenuItem Header="Toggle Highlight Section (Ctrl+H)" Click="OnToggleHighlightSectionClick"/>
-                    <MenuItem Header="Copy Section" Click="OnCopyContextSectionClick"/>
-                    <Separator/>
-                    <MenuItem Header="Clear Section Highlights" Click="OnClearHighlightsClick"/>
-                </ContextMenu>
-            </FlowDocumentScrollViewer.ContextMenu>
-        </FlowDocumentScrollViewer>
+        <!-- Content area supporting Rendered, Raw, or Split Live Preview in Edit Mode -->
+        <Grid x:Name="grid_md_content" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="col_md_editor" Width="0"/>
+                <ColumnDefinition x:Name="col_md_splitter" Width="0"/>
+                <ColumnDefinition x:Name="col_md_preview" Width="*"/>
+            </Grid.ColumnDefinitions>
 
-        <!-- Virtualized Raw View -->
-        <controls:TextFileViewerControl x:Name="ctrl_md_raw"
-                                        Grid.Row="1"
-                                        Visibility="Collapsed"/>
+            <!-- Virtualized Raw View / Markdown Editor -->
+            <controls:TextFileViewerControl x:Name="ctrl_md_raw"
+                                            Grid.Column="0"
+                                            Visibility="Collapsed"/>
+
+            <GridSplitter x:Name="splitter_md_live"
+                          Grid.Column="1"
+                          Width="4"
+                          HorizontalAlignment="Stretch"
+                          Background="{DynamicResource BorderSubtleBrush}"
+                          Visibility="Collapsed"
+                          Tag="sc_splitter"/>
+
+            <!-- Rendered Markdown View -->
+            <FlowDocumentScrollViewer x:Name="fdsv_markdown"
+                                      Grid.Column="2"
+                                      Tag="sc_flow_viewer"
+                                      Background="{DynamicResource BgPrimaryBrush}"
+                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                      IsToolBarVisible="False"
+                                      VerticalScrollBarVisibility="Auto"
+                                      PreviewMouseWheel="OnViewerPreviewMouseWheel"
+                                      PreviewMouseDown="OnViewerPreviewMouseDown"
+                                      PreviewMouseMove="OnViewerPreviewMouseMove"
+                                      PreviewMouseUp="OnViewerPreviewMouseUp"
+                                      PreviewMouseLeftButtonUp="OnViewerPreviewMouseLeftButtonUp"
+                                      PreviewMouseRightButtonDown="OnViewerPreviewMouseRightButtonDown"
+                                      PreviewKeyDown="OnViewerPreviewKeyDown">
+                <FlowDocumentScrollViewer.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="Toggle Highlight Section (Ctrl+H)" Click="OnToggleHighlightSectionClick"/>
+                        <MenuItem Header="Copy Section" Click="OnCopyContextSectionClick"/>
+                        <Separator/>
+                        <MenuItem Header="Clear Section Highlights" Click="OnClearHighlightsClick"/>
+                    </ContextMenu>
+                </FlowDocumentScrollViewer.ContextMenu>
+            </FlowDocumentScrollViewer>
+        </Grid>
     </Grid>
 </UserControl>

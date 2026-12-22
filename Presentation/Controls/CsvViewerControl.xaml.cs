@@ -11,12 +11,15 @@ using TinyFileViewer.Presentation.Virtualization;
 
 namespace TinyFileViewer.Presentation.Controls;
 
-public partial class CsvViewerControl : UserControl, IDocumentViewerControl
+public partial class CsvViewerControl : UserControl, IEditableDocumentControl
 {
     private VirtualizedCsvSource? _csvSource;
+    private ILineIndexedFileSource? _textSource;
     private ICsvParser? _parser;
     private IClipboardService? _clipboard;
     private IAppDataStore? _appData;
+    private ITextDocumentService? _textDocumentService;
+    private bool _isEditMode;
 
     private readonly HashSet<int> _highlightedRows = [];
     private readonly HashSet<CsvCellCoord> _highlightedCells = [];
@@ -29,25 +32,47 @@ public partial class CsvViewerControl : UserControl, IDocumentViewerControl
     private ScrollViewer? _gridScrollViewer;
 
     public bool ClickToCopyEnabled { get; set; }
+    public bool IsEditMode => _isEditMode;
+    public bool HasUnsavedChanges => ctrl_csv_editor.HasUnsavedChanges;
+
     public event EventHandler<string>? StatusChanged;
+    public event EventHandler<bool>? DirtyStateChanged;
+    public event EventHandler<bool>? EditModeChanged;
+    public event EventHandler<string>? FileSaved;
 
     public CsvViewerControl()
     {
         InitializeComponent();
+        ctrl_csv_editor.StatusChanged += (_, msg) => StatusChanged?.Invoke(this, msg);
+        ctrl_csv_editor.DirtyStateChanged += (_, dirty) => DirtyStateChanged?.Invoke(this, dirty);
+        ctrl_csv_editor.FileSaved += (_, path) => FileSaved?.Invoke(this, path);
     }
 
-    public void RefreshTheme() => RefreshVisibleHighlights();
+    public void RefreshTheme()
+    {
+        RefreshVisibleHighlights();
+        ctrl_csv_editor.RefreshTheme();
+    }
 
     public void LoadSource(
         VirtualizedCsvSource csvSource,
         ICsvParser parser,
         IClipboardService clipboard,
-        IAppDataStore? appData = null)
+        IAppDataStore? appData = null,
+        ILineIndexedFileSource? underlyingTextSource = null,
+        ITextDocumentService? textDocumentService = null)
     {
         _csvSource = csvSource;
+        _textSource = underlyingTextSource;
         _parser = parser;
         _clipboard = clipboard;
         _appData = appData;
+        _textDocumentService = textDocumentService;
+
+        if (_textSource is not null)
+        {
+            ctrl_csv_editor.LoadSource(_textSource, clipboard, textDocumentService: _textDocumentService);
+        }
 
         _highlightedRows.Clear();
         _highlightedCells.Clear();
@@ -80,6 +105,35 @@ public partial class CsvViewerControl : UserControl, IDocumentViewerControl
         lbl_csv_info.Text = $"{csvSource.DataRowCount:N0} rows × {csvSource.ColumnCount} cols | Delim: {delimLabel}";
         StatusChanged?.Invoke(this, $"Loaded CSV: {csvSource.DataRowCount:N0} rows, {csvSource.ColumnCount} columns");
     }
+
+    public void RefreshViewSource(VirtualizedCsvSource newCsvSource, ILineIndexedFileSource newTextSource)
+    {
+        if (_parser is null || _clipboard is null) return;
+        _textSource = newTextSource;
+        ctrl_csv_editor.RefreshViewSource(newTextSource);
+        LoadSource(newCsvSource, _parser, _clipboard, _appData, newTextSource, _textDocumentService);
+    }
+
+    public async Task<bool> SetEditModeAsync(bool enabled)
+    {
+        if (_csvSource is null || _textSource is null) return false;
+        if (_isEditMode == enabled) return true;
+
+        bool ok = await ctrl_csv_editor.SetEditModeAsync(enabled);
+        if (!ok) return false;
+
+        _isEditMode = enabled;
+        tb_csv_actions.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        dg_csv_virtual.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        ctrl_csv_editor.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+
+        EditModeChanged?.Invoke(this, enabled);
+        return true;
+    }
+
+    public Task<bool> SaveAsync() => ctrl_csv_editor.SaveAsync();
+    public Task<bool> SaveAsAsync() => ctrl_csv_editor.SaveAsAsync();
+    public Task<bool> ConfirmDiscardOrSaveAsync() => ctrl_csv_editor.ConfirmDiscardOrSaveAsync();
 
     private void SetZoom(double newZoom)
     {

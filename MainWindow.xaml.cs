@@ -1,12 +1,15 @@
-﻿using System.IO;
+﻿using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 using TinyFileViewer.Application.Interfaces;
 using TinyFileViewer.Application.Services;
 using TinyFileViewer.Application.Telemetry;
 using TinyFileViewer.Domain;
 using TinyFileViewer.Infrastructure.Files;
+using TinyFileViewer.Infrastructure.ImageProcessing;
 using TinyFileViewer.Infrastructure.Parsing;
 using TinyFileViewer.Infrastructure.Persistence;
 using TinyFileViewer.Infrastructure.Services;
@@ -20,17 +23,22 @@ public partial class MainWindow : Window
     private sealed class DocumentTab
     {
         public string Id { get; } = Guid.NewGuid().ToString("N");
-        public required string FilePath { get; init; }
+        public required string FilePath { get; set; }
         public required FileKind Kind { get; init; }
         public required UserControl ViewerControl { get; init; }
-        public IDisposable? Source { get; init; }
+        public IDisposable? Source { get; set; }
         public string LastStatus { get; set; } = "Ready";
+        public bool IsEditMode { get; set; }
+        public bool HasUnsavedChanges { get; set; }
     }
 
     private readonly IFileTypeDetector _fileTypeDetector = new FileTypeDetector();
     private readonly ICsvParser _csvParser = new Rfc4180CsvParser();
     private readonly IMarkdownParser _markdownParser = new SimpleMarkdownParser();
     private readonly ISyntaxHighlighter _syntaxHighlighter = new CodeSyntaxHighlighter();
+    private readonly ITextDocumentService _textDocumentService = new TextDocumentService();
+    private readonly IImageOperationRegistry _imageOperationRegistry = new ImageOperationRegistry();
+    private readonly IImageCodecService _imageCodecService = new WpfImageCodecService();
     private readonly WpfClipboardService _clipboardService = new();
     private readonly ImageCacheService _imageCache = new(16);
     private readonly IThemeManager _themeManager = new ThemeManager();
@@ -40,6 +48,7 @@ public partial class MainWindow : Window
     private DocumentTab? _activeTab;
     private bool _showingHome = true;
     private bool _isUpdatingCombos;
+    private bool _bypassClosePrompt;
 
     public MainWindow()
     {
@@ -153,7 +162,7 @@ public partial class MainWindow : Window
                 {
                     var imgViewer = new ImageViewerControl();
                     var bmp = _imageCache.LoadImage(fullPath);
-                    imgViewer.LoadImage(bmp, _clipboardService);
+                    imgViewer.LoadImage(bmp, _clipboardService, fullPath, _imageOperationRegistry, _imageCodecService, _imageCache);
                     viewerControl = imgViewer;
                     break;
                 }
@@ -163,7 +172,7 @@ public partial class MainWindow : Window
                     var csvSource = new VirtualizedCsvSource(textSource, _csvParser);
                     source = csvSource;
                     var csvViewer = new CsvViewerControl();
-                    csvViewer.LoadSource(csvSource, _csvParser, _clipboardService, _appDataStore);
+                    csvViewer.LoadSource(csvSource, _csvParser, _clipboardService, _appDataStore, textSource, _textDocumentService);
                     viewerControl = csvViewer;
                     break;
                 }
@@ -172,7 +181,7 @@ public partial class MainWindow : Window
                     var textSource = await PagedTextFileSource.OpenAsync(fullPath);
                     source = textSource;
                     var mdViewer = new MarkdownViewerControl();
-                    await mdViewer.LoadSourceAsync(textSource, _markdownParser, _clipboardService, _appDataStore);
+                    await mdViewer.LoadSourceAsync(textSource, _markdownParser, _clipboardService, _appDataStore, _textDocumentService);
                     viewerControl = mdViewer;
                     break;
                 }
@@ -181,7 +190,7 @@ public partial class MainWindow : Window
                     var textSource = await PagedTextFileSource.OpenAsync(fullPath);
                     source = textSource;
                     var codeViewer = new TextFileViewerControl();
-                    codeViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: true);
+                    codeViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: true, textDocumentService: _textDocumentService);
                     viewerControl = codeViewer;
                     break;
                 }
@@ -190,7 +199,7 @@ public partial class MainWindow : Window
                     var textSource = await PagedTextFileSource.OpenAsync(fullPath);
                     source = textSource;
                     var textViewer = new TextFileViewerControl();
-                    textViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: false);
+                    textViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: false, textDocumentService: _textDocumentService);
                     viewerControl = textViewer;
                     break;
                 }
@@ -215,6 +224,30 @@ public partial class MainWindow : Window
                         lbl_status_message.Text = msg;
                     }
                 };
+            }
+
+            if (viewerControl is IEditableDocumentControl editable)
+            {
+                editable.DirtyStateChanged += (_, dirty) =>
+                {
+                    tab.HasUnsavedChanges = dirty;
+                    if (!_showingHome && _activeTab == tab)
+                    {
+                        UpdateWindowTitleForTab(tab);
+                    }
+                    RenderTabStrip();
+                };
+
+                editable.EditModeChanged += (_, editOn) =>
+                {
+                    tab.IsEditMode = editOn;
+                    if (!_showingHome && _activeTab == tab)
+                    {
+                        SyncEditModeButton(tab);
+                    }
+                };
+
+                editable.FileSaved += async (_, savedPath) => await OnTabFileSavedAsync(tab, savedPath);
             }
 
             _tabs.Add(tab);
@@ -243,8 +276,67 @@ public partial class MainWindow : Window
         badge_file_kind.Visibility = Visibility.Visible;
         lbl_file_path.Text = tab.FilePath;
         lbl_status_message.Text = tab.LastStatus;
-        Title = $"Tiny File Viewer — {Path.GetFileName(tab.FilePath)}";
+        UpdateWindowTitleForTab(tab);
+        SyncEditModeButton(tab);
 
+        RenderTabStrip();
+    }
+
+    private void UpdateWindowTitleForTab(DocumentTab tab)
+    {
+        string dirty = tab.HasUnsavedChanges ? "* " : string.Empty;
+        Title = $"Tiny File Viewer — {dirty}{Path.GetFileName(tab.FilePath)}";
+    }
+
+    private void SyncEditModeButton(DocumentTab? tab)
+    {
+        bool canEdit = !_showingHome && tab?.ViewerControl is IEditableDocumentControl;
+        btn_edit_mode.IsEnabled = canEdit;
+        bool isOn = canEdit && tab!.IsEditMode;
+        btn_edit_mode.IsChecked = isOn;
+        btn_edit_mode.Content = isOn ? "Edit Mode: ON" : "Edit Mode: OFF";
+    }
+
+    private async Task OnTabFileSavedAsync(DocumentTab tab, string savedPath)
+    {
+        string fullSaved = Path.GetFullPath(savedPath);
+        tab.FilePath = fullSaved;
+
+        if (tab.Kind == FileKind.Image)
+        {
+            _imageCache.Invalidate(fullSaved);
+        }
+        else if (tab.ViewerControl is TextFileViewerControl textViewer)
+        {
+            var newSource = await PagedTextFileSource.OpenAsync(fullSaved);
+            tab.Source?.Dispose();
+            tab.Source = newSource;
+            textViewer.RefreshViewSource(newSource);
+        }
+        else if (tab.ViewerControl is MarkdownViewerControl mdViewer)
+        {
+            var newSource = await PagedTextFileSource.OpenAsync(fullSaved);
+            tab.Source?.Dispose();
+            tab.Source = newSource;
+            await mdViewer.RefreshViewSourceAsync(newSource);
+        }
+        else if (tab.ViewerControl is CsvViewerControl csvViewer)
+        {
+            var newTextSource = await PagedTextFileSource.OpenAsync(fullSaved);
+            var newCsvSource = new VirtualizedCsvSource(newTextSource, _csvParser);
+            tab.Source?.Dispose();
+            tab.Source = newCsvSource;
+            csvViewer.RefreshViewSource(newCsvSource, newTextSource);
+        }
+
+        _appDataStore.RecordRecentDocument(fullSaved, tab.Kind);
+        ctrl_doc_center.Refresh();
+
+        if (!_showingHome && _activeTab == tab)
+        {
+            lbl_file_path.Text = fullSaved;
+            UpdateWindowTitleForTab(tab);
+        }
         RenderTabStrip();
     }
 
@@ -259,12 +351,22 @@ public partial class MainWindow : Window
         lbl_file_path.Text = "Document Center";
         lbl_status_message.Text = _tabs.Count == 0 ? "Ready" : $"{_tabs.Count} open tab(s)";
         Title = "Tiny File Viewer — Document Center";
+        SyncEditModeButton(null);
 
         RenderTabStrip();
     }
 
-    private void CloseTab(DocumentTab tab)
+    private async Task CloseTabAsync(DocumentTab tab)
     {
+        if (tab.ViewerControl is IEditableDocumentControl editable && editable.HasUnsavedChanges)
+        {
+            ActivateTab(tab);
+            if (!await editable.ConfirmDiscardOrSaveAsync())
+            {
+                return;
+            }
+        }
+
         int index = _tabs.IndexOf(tab);
         if (index < 0) return;
 
@@ -328,7 +430,7 @@ public partial class MainWindow : Window
 
             var titleBtn = new Button
             {
-                Content = Path.GetFileName(tab.FilePath),
+                Content = (tab.HasUnsavedChanges ? "● " : string.Empty) + Path.GetFileName(tab.FilePath),
                 Background = System.Windows.Media.Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(2, 1, 2, 1),
@@ -370,7 +472,7 @@ public partial class MainWindow : Window
                 ToolTip = "Close tab"
             };
             closeBtn.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
-            closeBtn.Click += (_, _) => CloseTab(tab);
+            closeBtn.Click += async (_, _) => await CloseTabAsync(tab);
 
             row.Children.Add(titleBtn);
             row.Children.Add(pinBtn);
@@ -381,6 +483,74 @@ public partial class MainWindow : Window
     }
 
     private void OnHomeClick(object sender, RoutedEventArgs e) => ShowHome();
+
+    private async void OnEditModeButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (_showingHome || _activeTab?.ViewerControl is not IEditableDocumentControl editable)
+        {
+            SyncEditModeButton(null);
+            return;
+        }
+
+        bool desired = btn_edit_mode.IsChecked == true;
+        bool changed = await editable.SetEditModeAsync(desired);
+        if (!changed)
+        {
+            SyncEditModeButton(_activeTab);
+        }
+    }
+
+    private async void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_showingHome || _activeTab?.ViewerControl is not IEditableDocumentControl editable)
+        {
+            return;
+        }
+
+        if (e.Key == Key.E && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            e.Handled = true;
+            await editable.SetEditModeAsync(!editable.IsEditMode);
+            SyncEditModeButton(_activeTab);
+        }
+        else if (editable.IsEditMode && e.Key == Key.S && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            e.Handled = true;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                await editable.SaveAsAsync();
+            }
+            else
+            {
+                await editable.SaveAsync();
+            }
+        }
+    }
+
+    private async void OnWindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (_bypassClosePrompt) return;
+        var dirtyTabs = _tabs.Where(t => t.HasUnsavedChanges).ToList();
+        if (dirtyTabs.Count == 0) return;
+
+        // Cancel immediate close so async Save/Discard prompts can complete safely
+        e.Cancel = true;
+
+        foreach (var tab in dirtyTabs)
+        {
+            if (tab.ViewerControl is IEditableDocumentControl editable && editable.HasUnsavedChanges)
+            {
+                ActivateTab(tab);
+                if (!await editable.ConfirmDiscardOrSaveAsync())
+                {
+                    return;
+                }
+            }
+        }
+
+        _bypassClosePrompt = true;
+        Close();
+    }
 
     private void OnClickToCopyToggled(object sender, RoutedEventArgs e)
     {

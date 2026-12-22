@@ -1,18 +1,22 @@
+using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Microsoft.Win32;
 using TinyFileViewer.Application.Interfaces;
 using TinyFileViewer.Domain;
+using TinyFileViewer.Infrastructure.Files;
 using TinyFileViewer.Presentation.Virtualization;
 
 namespace TinyFileViewer.Presentation.Controls;
 
-public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
+public partial class TextFileViewerControl : UserControl, IEditableDocumentControl
 {
     private ILineIndexedFileSource? _source;
     private IClipboardService? _clipboard;
+    private ITextDocumentService _textDocumentService = new TextDocumentService();
     private int _lastSearchLine = 1;
 
     private readonly HashSet<int> _highlightedLines = [];
@@ -27,6 +31,15 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
     private ISyntaxHighlighter? _syntaxHighlighter;
     private bool[]? _inBlockCommentAtLineStart;
     private bool _isUpdatingSyntaxCombo;
+    private bool _autoDetectSyntax;
+
+    // Edit Mode state
+    private bool _isEditMode;
+    private bool _hasUnsavedChanges;
+    private bool _suppressEditorTextChanged;
+    private TextDocumentContent? _loadedDocument;
+    private string _savedText = string.Empty;
+    private int _lastGutterLineCount = -1;
 
     public static readonly DependencyProperty SyntaxContextProperty = DependencyProperty.Register(
         nameof(SyntaxContext),
@@ -41,7 +54,15 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
     }
 
     public bool ClickToCopyEnabled { get; set; }
+    public bool IsEditMode => _isEditMode;
+    public bool HasUnsavedChanges => _hasUnsavedChanges;
+    public string CurrentEditorText => txt_text_editor.Text;
+
     public event EventHandler<string>? StatusChanged;
+    public event EventHandler<bool>? DirtyStateChanged;
+    public event EventHandler<bool>? EditModeChanged;
+    public event EventHandler<string>? FileSaved;
+    public event EventHandler<string>? EditorTextChanged;
 
     public TextFileViewerControl()
     {
@@ -60,13 +81,19 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
         IReadOnlyCollection<int>? initialHighlightedLines = null,
         Action<IReadOnlyCollection<int>>? onHighlightsChanged = null,
         ISyntaxHighlighter? syntaxHighlighter = null,
-        bool autoDetectSyntax = false)
+        bool autoDetectSyntax = false,
+        ITextDocumentService? textDocumentService = null)
     {
         _source = source;
         _clipboard = clipboard;
         _lastSearchLine = 1;
         _onHighlightsChanged = onHighlightsChanged;
         _syntaxHighlighter = syntaxHighlighter;
+        _autoDetectSyntax = autoDetectSyntax;
+        if (textDocumentService is not null)
+        {
+            _textDocumentService = textDocumentService;
+        }
 
         _highlightedLines.Clear();
         if (initialHighlightedLines is not null)
@@ -83,6 +110,451 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
             ? $" | {SyntaxContext.Language.DisplayName}"
             : string.Empty;
         StatusChanged?.Invoke(this, $"Loaded {source.LineCount:N0} lines ({source.EncodingName}){langSuffix}");
+    }
+
+    public void RefreshViewSource(ILineIndexedFileSource newSource)
+    {
+        _source = newSource;
+        _lastSearchLine = 1;
+        ConfigureSyntaxSelector(newSource.FilePath, _autoDetectSyntax);
+        lst_text_virtual.ItemsSource = new VirtualizingTextLineList(newSource);
+        txt_range_start.Text = "1";
+        txt_range_end.Text = Math.Min(100, Math.Max(1, newSource.LineCount)).ToString();
+    }
+
+    public async Task<bool> SetEditModeAsync(bool enabled)
+    {
+        if (_source is null) return false;
+        if (_isEditMode == enabled) return true;
+
+        if (enabled)
+        {
+            if (_source.SizeBytes > _textDocumentService.MaxEditableSizeBytes)
+            {
+                MessageBox.Show(
+                    Window.GetWindow(this),
+                    $"This file is {_source.SizeBytes / (1024.0 * 1024.0):F1} MB, which exceeds the {_textDocumentService.MaxEditableSizeBytes / (1024.0 * 1024.0):F0} MB limit for full-buffer text editing.",
+                    "File Too Large to Edit",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return false;
+            }
+
+            if (_source.SizeBytes > _textDocumentService.WarningSizeBytes)
+            {
+                var confirm = MessageBox.Show(
+                    Window.GetWindow(this),
+                    $"This file is {_source.SizeBytes / (1024.0 * 1024.0):F1} MB. Loading the full text into Edit Mode may use extra memory.\n\nContinue?",
+                    "Large File Edit Warning",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+                if (confirm != MessageBoxResult.Yes)
+                {
+                    return false;
+                }
+            }
+
+            try
+            {
+                StatusChanged?.Invoke(this, "Loading text for editing...");
+                _loadedDocument = await _textDocumentService.LoadForEditAsync(_source.FilePath);
+                _savedText = _loadedDocument.Text;
+
+                _suppressEditorTextChanged = true;
+                txt_text_editor.Text = _savedText;
+                txt_text_editor.IsUndoEnabled = false;
+                txt_text_editor.IsUndoEnabled = true;
+                _suppressEditorTextChanged = false;
+
+                UpdateDirtyState(false);
+                UpdateEditorMetaBadge();
+                UpdateEditorLineNumbers(force: true);
+                ApplyEditorZoom();
+
+                _isEditMode = true;
+                tb_text_actions.Visibility = Visibility.Collapsed;
+                lst_text_virtual.Visibility = Visibility.Collapsed;
+                tb_text_edit_actions.Visibility = Visibility.Visible;
+                grid_text_editor.Visibility = Visibility.Visible;
+                txt_text_editor.Focus();
+
+                EditModeChanged?.Invoke(this, true);
+                UpdateEditorCaretStatus();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(Window.GetWindow(this), ex.Message, "Unable to Enter Edit Mode", MessageBoxButton.OK, MessageBoxImage.Error);
+                return false;
+            }
+        }
+        else
+        {
+            if (!await ConfirmDiscardOrSaveAsync())
+            {
+                return false;
+            }
+
+            _isEditMode = false;
+            tb_text_edit_actions.Visibility = Visibility.Collapsed;
+            grid_text_editor.Visibility = Visibility.Collapsed;
+            tb_text_actions.Visibility = Visibility.Visible;
+            lst_text_virtual.Visibility = Visibility.Visible;
+
+            EditModeChanged?.Invoke(this, false);
+            StatusChanged?.Invoke(this, $"View Mode ({_source.LineCount:N0} lines)");
+            return true;
+        }
+    }
+
+    public async Task<bool> ConfirmDiscardOrSaveAsync()
+    {
+        if (!_hasUnsavedChanges) return true;
+
+        string name = _loadedDocument is not null ? Path.GetFileName(_loadedDocument.FilePath) : "this file";
+        var choice = MessageBox.Show(
+            Window.GetWindow(this),
+            $"You have unsaved changes in '{name}'.\n\nSave changes before continuing?",
+            "Unsaved Changes",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question);
+
+        if (choice == MessageBoxResult.Cancel)
+        {
+            return false;
+        }
+
+        if (choice == MessageBoxResult.Yes)
+        {
+            return await SaveAsync();
+        }
+
+        // Discard
+        _suppressEditorTextChanged = true;
+        txt_text_editor.Text = _savedText;
+        _suppressEditorTextChanged = false;
+        UpdateDirtyState(false);
+        return true;
+    }
+
+    public async Task<bool> SaveAsync()
+    {
+        if (!_isEditMode || _loadedDocument is null) return false;
+        return await SaveToPathAsync(_loadedDocument.FilePath);
+    }
+
+    public async Task<bool> SaveAsAsync()
+    {
+        if (!_isEditMode || _loadedDocument is null) return false;
+
+        string ext = Path.GetExtension(_loadedDocument.FilePath);
+        var dialog = new SaveFileDialog
+        {
+            Title = "Save Text File As",
+            InitialDirectory = Path.GetDirectoryName(_loadedDocument.FilePath) ?? Environment.CurrentDirectory,
+            FileName = Path.GetFileName(_loadedDocument.FilePath),
+            Filter = string.IsNullOrEmpty(ext)
+                ? "All Files (*.*)|*.*"
+                : $"Current Type (*{ext})|*{ext}|Text Files (*.txt)|*.txt|All Files (*.*)|*.*"
+        };
+
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true)
+        {
+            return false;
+        }
+
+        return await SaveToPathAsync(dialog.FileName);
+    }
+
+    private async Task<bool> SaveToPathAsync(string targetPath)
+    {
+        if (_loadedDocument is null) return false;
+
+        try
+        {
+            var updated = _loadedDocument with
+            {
+                FilePath = targetPath,
+                Text = txt_text_editor.Text
+            };
+
+            await _textDocumentService.SaveAsync(updated, targetPath);
+
+            _loadedDocument = updated;
+            _savedText = updated.Text;
+            UpdateDirtyState(false);
+            UpdateEditorMetaBadge();
+
+            StatusChanged?.Invoke(this, $"Saved {Path.GetFileName(targetPath)} ({_loadedDocument.EncodingWebName.ToUpperInvariant()}, {FormatEol(_loadedDocument.LineEnding)})");
+            FileSaved?.Invoke(this, targetPath);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(Window.GetWindow(this), ex.Message, "Save Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            StatusChanged?.Invoke(this, $"Save failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    private void UpdateDirtyState(bool isDirty)
+    {
+        if (_hasUnsavedChanges == isDirty) return;
+        _hasUnsavedChanges = isDirty;
+        DirtyStateChanged?.Invoke(this, isDirty);
+    }
+
+    private void UpdateEditorMetaBadge()
+    {
+        if (_loadedDocument is null) return;
+        string bom = _loadedDocument.HasBom ? " BOM" : string.Empty;
+        string enc = _loadedDocument.EncodingWebName.ToUpperInvariant() + bom;
+        lbl_edit_meta.Text = $"{enc} | {FormatEol(_loadedDocument.LineEnding)}";
+    }
+
+    private static string FormatEol(LineEndingStyle style) => style switch
+    {
+        LineEndingStyle.Lf => "LF",
+        LineEndingStyle.Cr => "CR",
+        _ => "CRLF"
+    };
+
+    private void UpdateEditorLineNumbers(bool force = false)
+    {
+        int lineCount = Math.Max(1, txt_text_editor.LineCount);
+        if (lineCount <= 1 && !string.IsNullOrEmpty(txt_text_editor.Text))
+        {
+            lineCount = 1;
+            string t = txt_text_editor.Text;
+            for (int i = 0; i < t.Length; i++)
+            {
+                if (t[i] == '\n') lineCount++;
+            }
+        }
+
+        if (!force && lineCount == _lastGutterLineCount) return;
+        _lastGutterLineCount = lineCount;
+
+        // Avoid huge string rebuild on gigantic files
+        if (lineCount > 25_000)
+        {
+            lbl_edit_line_numbers.Text = "…";
+            return;
+        }
+
+        var sb = new StringBuilder(lineCount * 6);
+        for (int i = 1; i <= lineCount; i++)
+        {
+            if (i > 1) sb.Append('\n');
+            sb.Append(i);
+        }
+        lbl_edit_line_numbers.Text = sb.ToString();
+    }
+
+    private void UpdateEditorCaretStatus()
+    {
+        if (!_isEditMode || _loadedDocument is null) return;
+        int caret = txt_text_editor.CaretIndex;
+        int lineIdx = txt_text_editor.GetLineIndexFromCharacterIndex(caret);
+        int colIdx = lineIdx >= 0 ? caret - txt_text_editor.GetCharacterIndexFromLineIndex(lineIdx) : 0;
+        string dirtyPrefix = _hasUnsavedChanges ? "● Unsaved | " : string.Empty;
+        StatusChanged?.Invoke(this,
+            $"{dirtyPrefix}Edit Mode — Ln {lineIdx + 1:N0}, Col {colIdx + 1:N0} | {Math.Max(1, txt_text_editor.LineCount):N0} lines | {txt_text_editor.Text.Length:N0} chars");
+    }
+
+    private void OnEditorTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_suppressEditorTextChanged) return;
+        UpdateDirtyState(!string.Equals(txt_text_editor.Text, _savedText, StringComparison.Ordinal));
+        UpdateEditorLineNumbers();
+        UpdateEditorCaretStatus();
+        EditorTextChanged?.Invoke(this, txt_text_editor.Text);
+    }
+
+    private void OnEditorSelectionChanged(object sender, RoutedEventArgs e)
+    {
+        UpdateEditorCaretStatus();
+    }
+
+    private void OnEditorScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        sv_edit_gutter.ScrollToVerticalOffset(e.VerticalOffset);
+    }
+
+    private async void OnEditSaveClick(object sender, RoutedEventArgs e) => await SaveAsync();
+    private async void OnEditSaveAsClick(object sender, RoutedEventArgs e) => await SaveAsAsync();
+
+    private void OnEditRevertClick(object sender, RoutedEventArgs e)
+    {
+        if (!_hasUnsavedChanges)
+        {
+            StatusChanged?.Invoke(this, "No unsaved changes to revert");
+            return;
+        }
+
+        var confirm = MessageBox.Show(
+            Window.GetWindow(this),
+            "Discard all unsaved text changes and revert to the last saved version?",
+            "Revert Changes",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        _suppressEditorTextChanged = true;
+        txt_text_editor.Text = _savedText;
+        _suppressEditorTextChanged = false;
+        UpdateDirtyState(false);
+        UpdateEditorLineNumbers(force: true);
+        EditorTextChanged?.Invoke(this, _savedText);
+        StatusChanged?.Invoke(this, "Reverted to last saved content");
+    }
+
+    private void OnEditUndoClick(object sender, RoutedEventArgs e)
+    {
+        if (txt_text_editor.CanUndo) txt_text_editor.Undo();
+    }
+
+    private void OnEditRedoClick(object sender, RoutedEventArgs e)
+    {
+        if (txt_text_editor.CanRedo) txt_text_editor.Redo();
+    }
+
+    private void OnEditWrapChanged(object sender, RoutedEventArgs e)
+    {
+        bool wrap = btn_edit_wrap.IsChecked == true;
+        txt_text_editor.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        border_edit_gutter.Visibility = wrap ? Visibility.Collapsed : Visibility.Visible;
+        StatusChanged?.Invoke(this, wrap ? "Word Wrap: ON" : "Word Wrap: OFF");
+    }
+
+    private void OnEditFindKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            FindNextInEditor();
+            e.Handled = true;
+        }
+    }
+
+    private void OnEditFindNextClick(object sender, RoutedEventArgs e) => FindNextInEditor();
+
+    private bool FindNextInEditor()
+    {
+        string query = txt_edit_find.Text;
+        if (string.IsNullOrEmpty(query)) return false;
+
+        string text = txt_text_editor.Text;
+        StringComparison cmp = chk_edit_match_case.IsChecked == true
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
+
+        int startPos = txt_text_editor.SelectionStart + txt_text_editor.SelectionLength;
+        if (startPos > text.Length) startPos = 0;
+
+        int found = text.IndexOf(query, startPos, cmp);
+        if (found < 0 && startPos > 0)
+        {
+            found = text.IndexOf(query, 0, cmp);
+        }
+
+        if (found >= 0)
+        {
+            txt_text_editor.Focus();
+            txt_text_editor.Select(found, query.Length);
+            int lineIdx = txt_text_editor.GetLineIndexFromCharacterIndex(found);
+            if (lineIdx >= 0) txt_text_editor.ScrollToLine(lineIdx);
+            StatusChanged?.Invoke(this, $"Found '{query}' at line {lineIdx + 1:N0}");
+            return true;
+        }
+
+        StatusChanged?.Invoke(this, $"'{query}' not found");
+        return false;
+    }
+
+    private void OnEditReplaceNextClick(object sender, RoutedEventArgs e)
+    {
+        string find = txt_edit_find.Text;
+        if (string.IsNullOrEmpty(find)) return;
+
+        StringComparison cmp = chk_edit_match_case.IsChecked == true
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
+
+        if (string.Equals(txt_text_editor.SelectedText, find, cmp))
+        {
+            int pos = txt_text_editor.SelectionStart;
+            string replacement = txt_edit_replace.Text ?? string.Empty;
+            txt_text_editor.SelectedText = replacement;
+            txt_text_editor.Select(pos, replacement.Length);
+            FindNextInEditor();
+        }
+        else if (FindNextInEditor())
+        {
+            int pos = txt_text_editor.SelectionStart;
+            string replacement = txt_edit_replace.Text ?? string.Empty;
+            txt_text_editor.SelectedText = replacement;
+            txt_text_editor.Select(pos, replacement.Length);
+        }
+    }
+
+    private void OnEditReplaceAllClick(object sender, RoutedEventArgs e)
+    {
+        string find = txt_edit_find.Text;
+        if (string.IsNullOrEmpty(find)) return;
+
+        var result = _textDocumentService.ReplaceAll(
+            txt_text_editor.Text,
+            find,
+            txt_edit_replace.Text ?? string.Empty,
+            chk_edit_match_case.IsChecked == true);
+
+        if (result.ReplacementCount > 0)
+        {
+            txt_text_editor.Text = result.UpdatedText;
+            StatusChanged?.Invoke(this, $"Replaced {result.ReplacementCount:N0} occurrence(s) of '{find}'");
+        }
+        else
+        {
+            StatusChanged?.Invoke(this, $"'{find}' not found");
+        }
+    }
+
+    private async void OnEditorPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.S && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            e.Handled = true;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                await SaveAsAsync();
+            }
+            else
+            {
+                await SaveAsync();
+            }
+        }
+        else if (e.Key == Key.F && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            txt_edit_find.Focus();
+            txt_edit_find.SelectAll();
+            e.Handled = true;
+        }
+    }
+
+    private void OnEditorPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            SetZoom(e.Delta > 0 ? _zoom * 1.1 : _zoom / 1.1);
+            e.Handled = true;
+        }
+    }
+
+    private void ApplyEditorZoom()
+    {
+        double fontSize = Math.Clamp(13.0 * _zoom, 8.0, 32.0);
+        txt_text_editor.FontSize = fontSize;
+        lbl_edit_line_numbers.FontSize = fontSize;
     }
 
     private void ConfigureSyntaxSelector(string filePath, bool autoDetectSyntax)
@@ -192,6 +664,7 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
         scale_text.ScaleX = _zoom;
         scale_text.ScaleY = _zoom;
         lbl_text_zoom.Text = $"{_zoom * 100:F0}%";
+        ApplyEditorZoom();
     }
 
     private void OnZoomInClick(object sender, RoutedEventArgs e) => SetZoom(_zoom * 1.15);
@@ -246,7 +719,7 @@ public partial class TextFileViewerControl : UserControl, IDocumentViewerControl
 
     private void OnListPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (!ClickToCopyEnabled || _clipboard is null) return;
+        if (_isEditMode || !ClickToCopyEnabled || _clipboard is null) return;
         if (e.OriginalSource is not DependencyObject dep) return;
 
         var item = FindVisualParent<ListBoxItem>(dep);

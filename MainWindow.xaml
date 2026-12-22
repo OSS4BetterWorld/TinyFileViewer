@@ -11,6 +11,8 @@
         AllowDrop="True"
         DragOver="OnWindowDragOver"
         Drop="OnWindowDrop"
+        PreviewKeyDown="OnWindowPreviewKeyDown"
+        Closing="OnWindowClosing"
         Background="{DynamicResource BgPrimaryBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}">
     <Grid>
@@ -37,6 +39,15 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ToggleButton x:Name="btn_edit_mode"
+                                  Content="Edit Mode: OFF"
+                                  Style="{StaticResource sc_toggle_btn}"
+                                  Tag="sc_toggle_btn"
+                                  IsEnabled="False"
+                                  Margin="0,0,8,0"
+                                  ToolTip="Toggle Edit Mode for active document (Ctrl+E)"
+                                  Click="OnEditModeButtonClick"/>
+
                     <ToggleButton x:Name="btn_click_to_copy"
                                   Content="Click to Copy: OFF"
                                   Style="{StaticResource sc_toggle_btn}"

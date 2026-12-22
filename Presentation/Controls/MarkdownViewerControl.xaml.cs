@@ -4,12 +4,13 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using TinyFileViewer.Application.Interfaces;
 using TinyFileViewer.Domain;
 
 namespace TinyFileViewer.Presentation.Controls;
 
-public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
+public partial class MarkdownViewerControl : UserControl, IEditableDocumentControl
 {
     private const long LargeMarkdownThresholdBytes = 2 * 1024 * 1024; // 2 MB
 
@@ -19,7 +20,10 @@ public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
     private IMarkdownParser? _parser;
     private IClipboardService? _clipboard;
     private IAppDataStore? _appData;
+    private ITextDocumentService? _textDocumentService;
     private bool _isRenderedBuilt;
+    private bool _isEditMode;
+    private readonly DispatcherTimer _livePreviewTimer;
 
     private readonly HashSet<int> _highlightedBlocks = [];
     private List<int> _highlightedLines = [];
@@ -42,24 +46,53 @@ public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
         }
     }
 
+    public bool IsEditMode => _isEditMode;
+    public bool HasUnsavedChanges => ctrl_md_raw.HasUnsavedChanges;
+
     public event EventHandler<string>? StatusChanged;
+    public event EventHandler<bool>? DirtyStateChanged;
+    public event EventHandler<bool>? EditModeChanged;
+    public event EventHandler<string>? FileSaved;
 
     public MarkdownViewerControl()
     {
         InitializeComponent();
+        _livePreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _livePreviewTimer.Tick += (_, _) =>
+        {
+            _livePreviewTimer.Stop();
+            RenderLivePreviewText(ctrl_md_raw.CurrentEditorText);
+        };
+
         ctrl_md_raw.StatusChanged += (_, msg) => StatusChanged?.Invoke(this, msg);
+        ctrl_md_raw.DirtyStateChanged += (_, dirty) => DirtyStateChanged?.Invoke(this, dirty);
+        ctrl_md_raw.FileSaved += (_, path) =>
+        {
+            RenderLivePreviewText(ctrl_md_raw.CurrentEditorText);
+            FileSaved?.Invoke(this, path);
+        };
+        ctrl_md_raw.EditorTextChanged += (_, _) =>
+        {
+            if (_isEditMode && btn_md_split_preview.IsChecked == true)
+            {
+                _livePreviewTimer.Stop();
+                _livePreviewTimer.Start();
+            }
+        };
     }
 
     public async Task LoadSourceAsync(
         ILineIndexedFileSource source,
         IMarkdownParser parser,
         IClipboardService clipboard,
-        IAppDataStore? appData = null)
+        IAppDataStore? appData = null,
+        ITextDocumentService? textDocumentService = null)
     {
         _source = source;
         _parser = parser;
         _clipboard = clipboard;
         _appData = appData;
+        _textDocumentService = textDocumentService;
         _isRenderedBuilt = false;
         _lastInteractedBlock = null;
 
@@ -80,7 +113,8 @@ public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
             {
                 _highlightedLines = [.. lines];
                 SaveHighlights();
-            });
+            },
+            textDocumentService: _textDocumentService);
 
         if (source.SizeBytes > LargeMarkdownThresholdBytes)
         {
@@ -91,6 +125,93 @@ public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
 
         await BuildRenderedViewAsync();
         ShowRenderedMode();
+    }
+
+    public async Task RefreshViewSourceAsync(ILineIndexedFileSource newSource)
+    {
+        _source = newSource;
+        ctrl_md_raw.RefreshViewSource(newSource);
+        _isRenderedBuilt = false;
+        if (!_isEditMode && fdsv_markdown.Visibility == Visibility.Visible)
+        {
+            await BuildRenderedViewAsync();
+        }
+    }
+
+    public async Task<bool> SetEditModeAsync(bool enabled)
+    {
+        if (_source is null) return false;
+        if (_isEditMode == enabled) return true;
+
+        bool ok = await ctrl_md_raw.SetEditModeAsync(enabled);
+        if (!ok) return false;
+
+        _isEditMode = enabled;
+        btn_md_split_preview.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        btn_md_mode_rendered.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        btn_md_mode_raw.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+
+        if (enabled)
+        {
+            ApplyEditSplitLayout();
+            if (btn_md_split_preview.IsChecked == true)
+            {
+                RenderLivePreviewText(ctrl_md_raw.CurrentEditorText);
+            }
+        }
+        else
+        {
+            _livePreviewTimer.Stop();
+            await BuildRenderedViewAsync();
+            ShowRenderedMode();
+        }
+
+        EditModeChanged?.Invoke(this, enabled);
+        return true;
+    }
+
+    public Task<bool> SaveAsync() => ctrl_md_raw.SaveAsync();
+    public Task<bool> SaveAsAsync() => ctrl_md_raw.SaveAsAsync();
+    public Task<bool> ConfirmDiscardOrSaveAsync() => ctrl_md_raw.ConfirmDiscardOrSaveAsync();
+
+    private void OnSplitPreviewToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isEditMode) return;
+        ApplyEditSplitLayout();
+        if (btn_md_split_preview.IsChecked == true)
+        {
+            RenderLivePreviewText(ctrl_md_raw.CurrentEditorText);
+        }
+    }
+
+    private void ApplyEditSplitLayout()
+    {
+        bool split = btn_md_split_preview.IsChecked == true;
+        ctrl_md_raw.Visibility = Visibility.Visible;
+        if (split)
+        {
+            col_md_editor.Width = new GridLength(1, GridUnitType.Star);
+            col_md_splitter.Width = new GridLength(4);
+            col_md_preview.Width = new GridLength(1, GridUnitType.Star);
+            splitter_md_live.Visibility = Visibility.Visible;
+            fdsv_markdown.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            col_md_editor.Width = new GridLength(1, GridUnitType.Star);
+            col_md_splitter.Width = new GridLength(0);
+            col_md_preview.Width = new GridLength(0);
+            splitter_md_live.Visibility = Visibility.Collapsed;
+            fdsv_markdown.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void RenderLivePreviewText(string markdown)
+    {
+        if (_parser is null) return;
+        var docModel = _parser.Parse(markdown ?? string.Empty);
+        fdsv_markdown.Document = BuildFlowDocument(docModel);
+        _isRenderedBuilt = true;
     }
 
     public void RefreshTheme()
@@ -553,6 +674,10 @@ public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
 
     private void ShowRenderedMode()
     {
+        col_md_editor.Width = new GridLength(0);
+        col_md_splitter.Width = new GridLength(0);
+        col_md_preview.Width = new GridLength(1, GridUnitType.Star);
+        splitter_md_live.Visibility = Visibility.Collapsed;
         fdsv_markdown.Visibility = Visibility.Visible;
         ctrl_md_raw.Visibility = Visibility.Collapsed;
         btn_md_mode_rendered.Style = (Style)FindResource("sc_btn_primary");
@@ -561,6 +686,10 @@ public partial class MarkdownViewerControl : UserControl, IDocumentViewerControl
 
     private void ShowRawMode()
     {
+        col_md_editor.Width = new GridLength(1, GridUnitType.Star);
+        col_md_splitter.Width = new GridLength(0);
+        col_md_preview.Width = new GridLength(0);
+        splitter_md_live.Visibility = Visibility.Collapsed;
         fdsv_markdown.Visibility = Visibility.Collapsed;
         ctrl_md_raw.Visibility = Visibility.Visible;
         btn_md_mode_raw.Style = (Style)FindResource("sc_btn_primary");

@@ -10,7 +10,7 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Toolbar -->
+        <!-- View Mode Toolbar -->
         <Border x:Name="tb_text_actions" Grid.Row="0" Style="{StaticResource sc_toolbar}" Tag="sc_toolbar">
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="btn_text_copy_full" Content="Copy Full" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnCopyFullClick"/>
@@ -55,7 +55,37 @@
             </WrapPanel>
         </Border>
 
-        <!-- Virtualized Line List -->
+        <!-- Edit Mode Toolbar -->
+        <Border x:Name="tb_text_edit_actions" Grid.Row="0" Style="{StaticResource sc_toolbar}" Tag="sc_toolbar" Visibility="Collapsed">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="btn_edit_save" Content="Save" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnEditSaveClick" ToolTip="Save changes (Ctrl+S)"/>
+                <Button x:Name="btn_edit_save_as" Content="Save As..." Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditSaveAsClick" ToolTip="Save a copy (Ctrl+Shift+S)"/>
+                <Button x:Name="btn_edit_revert" Content="Revert" Style="{StaticResource sc_btn_danger}" Tag="sc_btn_danger" Click="OnEditRevertClick" ToolTip="Discard unsaved changes and reload"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_edit_undo" Content="Undo" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditUndoClick" ToolTip="Undo (Ctrl+Z)"/>
+                <Button x:Name="btn_edit_redo" Content="Redo" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditRedoClick" ToolTip="Redo (Ctrl+Y)"/>
+                <ToggleButton x:Name="btn_edit_wrap" Content="Wrap" Style="{StaticResource sc_toggle_btn}" Tag="sc_toggle_btn" Checked="OnEditWrapChanged" Unchecked="OnEditWrapChanged" ToolTip="Toggle word wrap"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <TextBox x:Name="txt_edit_find" Width="120" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Find text" KeyDown="OnEditFindKeyDown"/>
+                <Button x:Name="btn_edit_find_next" Content="Find" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditFindNextClick"/>
+                <TextBox x:Name="txt_edit_replace" Width="120" Style="{StaticResource sc_input}" Tag="sc_input" ToolTip="Replace with" Margin="4,0,0,0"/>
+                <Button x:Name="btn_edit_replace_next" Content="Replace" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditReplaceNextClick"/>
+                <Button x:Name="btn_edit_replace_all" Content="Replace All" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditReplaceAllClick"/>
+                <CheckBox x:Name="chk_edit_match_case" Content="Aa" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="6,0,2,0" ToolTip="Match case" Tag="sc_checkbox"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Border x:Name="badge_edit_meta" Style="{StaticResource sc_badge}" Tag="sc_badge">
+                    <TextBlock x:Name="lbl_edit_meta" Text="UTF-8 | CRLF" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                </Border>
+            </WrapPanel>
+        </Border>
+
+        <!-- View Mode: Virtualized Line List -->
         <ListBox x:Name="lst_text_virtual"
                  Grid.Row="1"
                  Style="{StaticResource sc_list_virtual}"
@@ -115,5 +145,44 @@
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>
+
+        <!-- Edit Mode: Gutter + Editable TextBox -->
+        <Grid x:Name="grid_text_editor" Grid.Row="1" Visibility="Collapsed" Tag="sc_text_editor_host">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border x:Name="border_edit_gutter"
+                    Grid.Column="0"
+                    Background="{DynamicResource BgSecondaryBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="0,0,1,0">
+                <ScrollViewer x:Name="sv_edit_gutter"
+                              VerticalScrollBarVisibility="Hidden"
+                              HorizontalScrollBarVisibility="Hidden"
+                              IsHitTestVisible="False">
+                    <TextBlock x:Name="lbl_edit_line_numbers"
+                               MinWidth="52"
+                               Padding="8,6,10,6"
+                               FontFamily="Consolas, Cascadia Mono, Courier New"
+                               FontSize="13"
+                               TextAlignment="Right"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Text="1"/>
+                </ScrollViewer>
+            </Border>
+
+            <TextBox x:Name="txt_text_editor"
+                     Grid.Column="1"
+                     Style="{StaticResource sc_text_editor}"
+                     Tag="sc_text_editor"
+                     TextWrapping="NoWrap"
+                     TextChanged="OnEditorTextChanged"
+                     SelectionChanged="OnEditorSelectionChanged"
+                     PreviewKeyDown="OnEditorPreviewKeyDown"
+                     PreviewMouseWheel="OnEditorPreviewMouseWheel"
+                     ScrollViewer.ScrollChanged="OnEditorScrollChanged"/>
+        </Grid>
     </Grid>
 </UserControl>

@@ -42,6 +42,55 @@
         <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
 
+    <!-- sc_btn_danger: Subtle warning/discard action button -->
+    <Style x:Key="sc_btn_danger" TargetType="Button" BasedOn="{StaticResource sc_btn}">
+        <Setter Property="BorderBrush" Value="#EF4444"/>
+        <Setter Property="Foreground" Value="#F87171"/>
+    </Style>
+
+    <!-- sc_text_editor: Multiline themed text/code editor -->
+    <Style x:Key="sc_text_editor" TargetType="TextBox">
+        <Setter Property="Background" Value="{DynamicResource BgPrimaryBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="CaretBrush" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Courier New"/>
+        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="AcceptsReturn" Value="True"/>
+        <Setter Property="AcceptsTab" Value="True"/>
+        <Setter Property="IsUndoEnabled" Value="True"/>
+        <Setter Property="UndoLimit" Value="200"/>
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="VerticalContentAlignment" Value="Top"/>
+    </Style>
+
+    <!-- sc_editor_panel: Docked side editor panel -->
+    <Style x:Key="sc_editor_panel" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource BgSecondaryBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+        <Setter Property="BorderThickness" Value="1,0,0,0"/>
+        <Setter Property="Padding" Value="10"/>
+    </Style>
+
+    <!-- sc_slider: Themed range slider for image editor parameters -->
+    <Style x:Key="sc_slider" TargetType="Slider">
+        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+        <Setter Property="IsMoveToPointEnabled" Value="True"/>
+        <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+
+    <!-- sc_section_header: Subtle category label inside editor panels -->
+    <Style x:Key="sc_section_header" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Margin" Value="0,6,0,4"/>
+    </Style>
+
     <!-- sc_color_btn: Compact color highlight trigger button for pinned files -->
     <Style x:Key="sc_color_btn" TargetType="Button" BasedOn="{StaticResource sc_btn}">
         <Setter Property="Padding" Value="6,3"/>

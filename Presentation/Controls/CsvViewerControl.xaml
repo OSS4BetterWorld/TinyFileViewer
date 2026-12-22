@@ -1,6 +1,7 @@
 <UserControl x:Class="TinyFileViewer.Presentation.Controls.CsvViewerControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:TinyFileViewer.Presentation.Controls"
              x:Name="ctrl_csv_viewer"
              Tag="sc_csv_viewer">
     <Grid Background="{DynamicResource BgPrimaryBrush}">
@@ -105,5 +106,11 @@
                 </Style>
             </DataGrid.CellStyle>
         </DataGrid>
+
+        <!-- Edit Mode: Raw CSV Text Editor -->
+        <controls:TextFileViewerControl x:Name="ctrl_csv_editor"
+                                        Grid.Row="0"
+                                        Grid.RowSpan="2"
+                                        Visibility="Collapsed"/>
     </Grid>
 </UserControl>

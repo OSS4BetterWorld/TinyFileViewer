@@ -32,7 +32,7 @@ public sealed class ImageCacheService
         bitmap.BeginInit();
         bitmap.UriSource = new Uri(fullPath, UriKind.Absolute);
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile | BitmapCreateOptions.IgnoreImageCache;
         bitmap.EndInit();
         bitmap.Freeze();
 
@@ -41,6 +41,13 @@ public sealed class ImageCacheService
     }
 
     public CacheStats GetStats() => _cache.GetStats();
+
+    public void Invalidate(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+        string fullPath = Path.GetFullPath(filePath);
+        _cache.Remove(fullPath);
+    }
 
     public void Clear() => _cache.Clear();
 }

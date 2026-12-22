@@ -71,6 +71,20 @@ public sealed class LruCache<TKey, TValue> : IPageCache<TKey, TValue> where TKey
         }
     }
 
+    public bool Remove(TKey key)
+    {
+        lock (_lock)
+        {
+            if (_map.TryGetValue(key, out var node))
+            {
+                _lruList.Remove(node);
+                _map.Remove(key);
+                return true;
+            }
+            return false;
+        }
+    }
+
     public void Clear()
     {
         lock (_lock)

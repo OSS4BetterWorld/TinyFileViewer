@@ -1,0 +1,350 @@
+<UserControl x:Class="TinyFileViewer.Presentation.Controls.ImageEditorPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="ctrl_image_editor_panel"
+             Tag="sc_image_editor_panel">
+    <Border x:Name="border_img_editor_root" Style="{StaticResource sc_editor_panel}" Tag="sc_editor_panel">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Top Save / Undo / Redo / Compare / Reset Actions -->
+            <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                <UniformGrid Columns="4" Margin="0,0,0,4">
+                    <Button x:Name="btn_img_save" Content="Save" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Padding="6,5" Click="OnSaveClick" ToolTip="Save image (Ctrl+S)"/>
+                    <Button x:Name="btn_img_save_as" Content="Save As" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="6,5" Click="OnSaveAsClick" ToolTip="Save image as (Ctrl+Shift+S)"/>
+                    <Button x:Name="btn_img_undo" Content="Undo" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="6,5" IsEnabled="False" Click="OnUndoClick" ToolTip="Undo (Ctrl+Z)"/>
+                    <Button x:Name="btn_img_redo" Content="Redo" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="6,5" IsEnabled="False" Click="OnRedoClick" ToolTip="Redo (Ctrl+Y)"/>
+                </UniformGrid>
+                <Grid Margin="0,2,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="btn_img_compare"
+                            Grid.Column="0"
+                            Content="Hold to Compare Original"
+                            Style="{StaticResource sc_btn}"
+                            Tag="sc_btn"
+                            Padding="6,4"
+                            PreviewMouseLeftButtonDown="OnCompareMouseDown"
+                            PreviewMouseLeftButtonUp="OnCompareMouseUp"
+                            MouseLeave="OnCompareMouseLeave"/>
+                    <Button x:Name="btn_img_reset"
+                            Grid.Column="1"
+                            Content="Reset"
+                            Style="{StaticResource sc_btn_danger}"
+                            Tag="sc_btn_danger"
+                            Padding="8,4"
+                            Margin="4,0,0,0"
+                            Click="OnResetClick"
+                            ToolTip="Reset image back to original"/>
+                </Grid>
+                <Border x:Name="badge_img_edit_info" Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="0,6,0,0">
+                    <TextBlock x:Name="lbl_img_edit_info" Text="0 × 0 px | 0 edits" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                </Border>
+            </StackPanel>
+
+            <!-- Category Tabs -->
+            <UniformGrid x:Name="ug_img_categories" Grid.Row="1" Columns="3" Margin="0,0,0,8">
+                <Button x:Name="btn_cat_geometry" Content="Geometry" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Padding="4,4" Margin="1" FontSize="11" Click="OnCategoryClick"/>
+                <Button x:Name="btn_cat_background" Content="Background" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,4" Margin="1" FontSize="11" Click="OnCategoryClick"/>
+                <Button x:Name="btn_cat_tone" Content="Tone" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,4" Margin="1" FontSize="11" Click="OnCategoryClick"/>
+                <Button x:Name="btn_cat_effects" Content="Effects" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,4" Margin="1" FontSize="11" Click="OnCategoryClick"/>
+                <Button x:Name="btn_cat_filters" Content="Filters" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,4" Margin="1" FontSize="11" Click="OnCategoryClick"/>
+                <Button x:Name="btn_img_cancel_preview" Content="Cancel Prev." Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,4" Margin="1" FontSize="11" IsEnabled="False" Click="OnCancelPreviewClick" ToolTip="Cancel active live preview"/>
+            </UniformGrid>
+
+            <Border Grid.Row="2" Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,6"/>
+
+            <!-- Category Operation Panels -->
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="0,0,4,0">
+
+                    <!-- 1. GEOMETRY (Ops 1-5) -->
+                    <StackPanel x:Name="panel_cat_geometry" Visibility="Visible">
+                        <!-- Op 1: Crop -->
+                        <TextBlock Text="1. CROP (DRAG CANVAS OR ENTER PX)" Style="{StaticResource sc_section_header}"/>
+                        <UniformGrid Columns="4" Margin="0,0,0,4">
+                            <StackPanel Margin="0,0,2,0">
+                                <TextBlock Text="X" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox x:Name="txt_crop_x" Text="0" Style="{StaticResource sc_input}" Tag="sc_input"/>
+                            </StackPanel>
+                            <StackPanel Margin="2,0">
+                                <TextBlock Text="Y" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox x:Name="txt_crop_y" Text="0" Style="{StaticResource sc_input}" Tag="sc_input"/>
+                            </StackPanel>
+                            <StackPanel Margin="2,0">
+                                <TextBlock Text="W" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox x:Name="txt_crop_w" Text="0" Style="{StaticResource sc_input}" Tag="sc_input"/>
+                            </StackPanel>
+                            <StackPanel Margin="2,0,0,0">
+                                <TextBlock Text="H" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBox x:Name="txt_crop_h" Text="0" Style="{StaticResource sc_input}" Tag="sc_input"/>
+                            </StackPanel>
+                        </UniformGrid>
+                        <Button x:Name="btn_op_crop" Content="Apply Crop" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,2,0,8" Click="OnApplyCropClick"/>
+
+                        <!-- Op 2: Resize -->
+                        <TextBlock Text="2. RESIZE" Style="{StaticResource sc_section_header}"/>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="txt_resize_w" Grid.Column="0" Style="{StaticResource sc_input}" Tag="sc_input" TextChanged="OnResizeWidthChanged" ToolTip="Target width (px)"/>
+                            <TextBlock Grid.Column="1" Text="×" VerticalAlignment="Center" Margin="6,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBox x:Name="txt_resize_h" Grid.Column="2" Style="{StaticResource sc_input}" Tag="sc_input" TextChanged="OnResizeHeightChanged" ToolTip="Target height (px)"/>
+                        </Grid>
+                        <CheckBox x:Name="chk_resize_aspect" Content="Lock Aspect Ratio" IsChecked="True" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,4" Tag="sc_checkbox"/>
+                        <UniformGrid Columns="4" Margin="0,0,0,4">
+                            <Button x:Name="btn_resize_50" Content="50%" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,3" Click="OnResizePercentClick"/>
+                            <Button x:Name="btn_resize_75" Content="75%" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,3" Click="OnResizePercentClick"/>
+                            <Button x:Name="btn_resize_150" Content="150%" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,3" Click="OnResizePercentClick"/>
+                            <Button x:Name="btn_resize_200" Content="200%" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="4,3" Click="OnResizePercentClick"/>
+                        </UniformGrid>
+                        <Button x:Name="btn_op_resize" Content="Apply Resize" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,2,0,8" Click="OnApplyResizeClick"/>
+
+                        <!-- Op 3: Rotate 90 / 180 -->
+                        <TextBlock Text="3. ROTATE 90° / 180°" Style="{StaticResource sc_section_header}"/>
+                        <UniformGrid Columns="3" Margin="0,0,0,8">
+                            <Button x:Name="btn_op_rot_ccw" Content="↺ 90°" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnRotateCcwClick"/>
+                            <Button x:Name="btn_op_rot_cw" Content="↻ 90°" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnRotateCwClick"/>
+                            <Button x:Name="btn_op_rot_180" Content="180°" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnRotate180Click"/>
+                        </UniformGrid>
+
+                        <!-- Op 4: Rotate Free Angle -->
+                        <DockPanel>
+                            <TextBlock Text="4. ROTATE ANGLE" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_rot_angle" Text="0°" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Slider x:Name="sld_rot_angle" Minimum="-180" Maximum="180" Value="0" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnRotateAngleSliderChanged"/>
+                        <Button x:Name="btn_op_rot_free" Content="Apply Angle" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="0,4,0,8" Click="OnApplyRotateFreeClick"/>
+
+                        <!-- Op 5: Flip -->
+                        <TextBlock Text="5. FLIP" Style="{StaticResource sc_section_header}"/>
+                        <UniformGrid Columns="2" Margin="0,0,0,6">
+                            <Button x:Name="btn_op_flip_h" Content="Flip Horizontal" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnFlipHClick"/>
+                            <Button x:Name="btn_op_flip_v" Content="Flip Vertical" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnFlipVClick"/>
+                        </UniformGrid>
+                    </StackPanel>
+
+                    <!-- 2. BACKGROUND & CANVAS (Ops 6-8) -->
+                    <StackPanel x:Name="panel_cat_background" Visibility="Collapsed">
+                        <!-- Op 6: Remove Background -->
+                        <TextBlock Text="6. REMOVE BACKGROUND" Style="{StaticResource sc_section_header}"/>
+                        <ComboBox x:Name="cmb_rmbg_mode" Style="{StaticResource sc_combo}" Tag="sc_combo" SelectedIndex="0" Margin="0,0,0,6" SelectionChanged="OnRemoveBgParamChanged">
+                            <ComboBoxItem Content="Edge Flood-Fill (Smart Border)"/>
+                            <ComboBoxItem Content="Global Color Key (All Matching)"/>
+                        </ComboBox>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="26"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton x:Name="btn_rmbg_eyedropper"
+                                          Grid.Column="0"
+                                          Content="Eyedropper"
+                                          Style="{StaticResource sc_toggle_btn}"
+                                          Tag="sc_toggle_btn"
+                                          Padding="8,4"
+                                          Checked="OnEyedropperToggled"
+                                          Unchecked="OnEyedropperToggled"
+                                          ToolTip="Click any pixel on the image to pick background color"/>
+                            <Border x:Name="swatch_rmbg_color"
+                                    Grid.Column="1"
+                                    Width="20"
+                                    Height="20"
+                                    CornerRadius="4"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    Background="#FFFFFF"
+                                    VerticalAlignment="Center"
+                                    Margin="4,0"/>
+                            <TextBox x:Name="txt_rmbg_hex"
+                                     Grid.Column="2"
+                                     Style="{StaticResource sc_input}"
+                                     Tag="sc_input"
+                                     ToolTip="Target hex color (leave blank for auto corners)"
+                                     TextChanged="OnRemoveBgHexChanged"/>
+                        </Grid>
+                        <DockPanel>
+                            <TextBlock Text="Tolerance" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_rmbg_tol" Text="32" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <Slider x:Name="sld_rmbg_tol" Minimum="0" Maximum="150" Value="32" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnRemoveBgSliderChanged"/>
+                        <DockPanel Margin="0,4,0,0">
+                            <TextBlock Text="Edge Feather" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_rmbg_feather" Text="2 px" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <Slider x:Name="sld_rmbg_feather" Minimum="0" Maximum="10" Value="2" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnRemoveBgSliderChanged"/>
+                        <UniformGrid Columns="2" Margin="0,6,0,10">
+                            <Button x:Name="btn_op_rmbg_preview" Content="Preview" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnPreviewRemoveBgClick"/>
+                            <Button x:Name="btn_op_rmbg_apply" Content="Apply Remove" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnApplyRemoveBgClick"/>
+                        </UniformGrid>
+
+                        <!-- Op 7: Fill Background -->
+                        <TextBlock Text="7. FILL BACKGROUND" Style="{StaticResource sc_section_header}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                            <Button x:Name="btn_fill_white" Background="#FFFFFF" Style="{StaticResource sc_color_swatch}" Tag="#FFFFFF" Click="OnFillSwatchClick" ToolTip="White"/>
+                            <Button x:Name="btn_fill_black" Background="#000000" Style="{StaticResource sc_color_swatch}" Tag="#000000" Click="OnFillSwatchClick" ToolTip="Black"/>
+                            <Button x:Name="btn_fill_slate" Background="#1E293B" Style="{StaticResource sc_color_swatch}" Tag="#1E293B" Click="OnFillSwatchClick" ToolTip="Slate"/>
+                            <Button x:Name="btn_fill_blue" Background="#3B82F6" Style="{StaticResource sc_color_swatch}" Tag="#3B82F6" Click="OnFillSwatchClick" ToolTip="Blue"/>
+                            <Button x:Name="btn_fill_green" Background="#22C55E" Style="{StaticResource sc_color_swatch}" Tag="#22C55E" Click="OnFillSwatchClick" ToolTip="Green"/>
+                        </StackPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="txt_fill_hex" Grid.Column="0" Text="#FFFFFF" Style="{StaticResource sc_input}" Tag="sc_input"/>
+                            <Button x:Name="btn_op_fill_bg" Grid.Column="1" Content="Apply Fill" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="4,0,0,0" Click="OnApplyFillBgClick"/>
+                        </Grid>
+
+                        <!-- Op 8: Add Border -->
+                        <DockPanel>
+                            <TextBlock Text="8. ADD BORDER / FRAME" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_border_px" Text="12 px" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Slider x:Name="sld_border_px" Minimum="1" Maximum="120" Value="12" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnBorderSliderChanged"/>
+                        <Grid Margin="0,4,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="txt_border_hex" Grid.Column="0" Text="#FFFFFF" Style="{StaticResource sc_input}" Tag="sc_input"/>
+                            <Button x:Name="btn_op_add_border" Grid.Column="1" Content="Add Border" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="4,0,0,0" Click="OnApplyAddBorderClick"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- 3. TONE & COLOR (Ops 9-15) -->
+                    <StackPanel x:Name="panel_cat_tone" Visibility="Collapsed">
+                        <!-- Op 9: Brightness -->
+                        <DockPanel>
+                            <TextBlock Text="9. BRIGHTNESS" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_tone_brightness" Text="0" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="sld_brightness" Grid.Column="0" Minimum="-100" Maximum="100" Value="0" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnBrightnessSliderChanged"/>
+                            <Button x:Name="btn_op_brightness" Grid.Column="1" Content="Apply" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Margin="4,0,0,0" Click="OnApplyBrightnessClick"/>
+                        </Grid>
+
+                        <!-- Op 10: Contrast -->
+                        <DockPanel>
+                            <TextBlock Text="10. CONTRAST" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_tone_contrast" Text="0" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="sld_contrast" Grid.Column="0" Minimum="-100" Maximum="100" Value="0" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnContrastSliderChanged"/>
+                            <Button x:Name="btn_op_contrast" Grid.Column="1" Content="Apply" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Margin="4,0,0,0" Click="OnApplyContrastClick"/>
+                        </Grid>
+
+                        <!-- Op 11: Saturation -->
+                        <DockPanel>
+                            <TextBlock Text="11. SATURATION" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_tone_saturation" Text="0" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="sld_saturation" Grid.Column="0" Minimum="-100" Maximum="100" Value="0" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnSaturationSliderChanged"/>
+                            <Button x:Name="btn_op_saturation" Grid.Column="1" Content="Apply" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Margin="4,0,0,0" Click="OnApplySaturationClick"/>
+                        </Grid>
+
+                        <!-- Op 12: Hue Shift -->
+                        <DockPanel>
+                            <TextBlock Text="12. HUE SHIFT" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_tone_hue" Text="0°" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="sld_hue" Grid.Column="0" Minimum="-180" Maximum="180" Value="0" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnHueSliderChanged"/>
+                            <Button x:Name="btn_op_hue" Grid.Column="1" Content="Apply" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Margin="4,0,0,0" Click="OnApplyHueClick"/>
+                        </Grid>
+
+                        <!-- Op 13: Color Temperature -->
+                        <DockPanel>
+                            <TextBlock Text="13. COLOR TEMPERATURE" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_tone_temp" Text="0" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="sld_temp" Grid.Column="0" Minimum="-100" Maximum="100" Value="0" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnTempSliderChanged"/>
+                            <Button x:Name="btn_op_temp" Grid.Column="1" Content="Apply" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Margin="4,0,0,0" Click="OnApplyTempClick"/>
+                        </Grid>
+
+                        <!-- Op 14: Gamma / Exposure -->
+                        <DockPanel>
+                            <TextBlock Text="14. GAMMA / EXPOSURE" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_tone_gamma" Text="1.00" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Slider x:Name="sld_gamma" Grid.Column="0" Minimum="0.2" Maximum="3.0" Value="1.0" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnGammaSliderChanged"/>
+                            <Button x:Name="btn_op_gamma" Grid.Column="1" Content="Apply" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Margin="4,0,0,0" Click="OnApplyGammaClick"/>
+                        </Grid>
+
+                        <!-- Op 15: Auto Enhance -->
+                        <TextBlock Text="15. AUTO ENHANCE (AUTO LEVELS)" Style="{StaticResource sc_section_header}"/>
+                        <Button x:Name="btn_op_auto_enhance" Content="Auto Enhance Image" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,2,0,6" Click="OnApplyAutoEnhanceClick"/>
+                    </StackPanel>
+
+                    <!-- 4. COLOR EFFECTS (Ops 16-18) -->
+                    <StackPanel x:Name="panel_cat_effects" Visibility="Collapsed">
+                        <!-- Op 16: Grayscale -->
+                        <TextBlock Text="16. GRAYSCALE" Style="{StaticResource sc_section_header}"/>
+                        <Button x:Name="btn_op_grayscale" Content="Apply Grayscale" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,2,0,10" Click="OnApplyGrayscaleClick"/>
+
+                        <!-- Op 17: Sepia -->
+                        <DockPanel>
+                            <TextBlock Text="17. SEPIA" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_effect_sepia" Text="80%" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Slider x:Name="sld_sepia" Minimum="10" Maximum="100" Value="80" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnSepiaSliderChanged"/>
+                        <Button x:Name="btn_op_sepia" Content="Apply Sepia" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,4,0,10" Click="OnApplySepiaClick"/>
+
+                        <!-- Op 18: Invert -->
+                        <TextBlock Text="18. INVERT COLORS (NEGATIVE)" Style="{StaticResource sc_section_header}"/>
+                        <Button x:Name="btn_op_invert" Content="Apply Invert Colors" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,2,0,6" Click="OnApplyInvertClick"/>
+                    </StackPanel>
+
+                    <!-- 5. FILTERS & RETOUCH (Ops 19-20) -->
+                    <StackPanel x:Name="panel_cat_filters" Visibility="Collapsed">
+                        <CheckBox x:Name="chk_filter_region_only"
+                                  Content="Apply to Selected Region Only"
+                                  IsChecked="False"
+                                  IsEnabled="False"
+                                  Foreground="{DynamicResource TextSecondaryBrush}"
+                                  Margin="0,2,0,8"
+                                  Tag="sc_checkbox"
+                                  ToolTip="Drag a region on the image to blur/sharpen only that area"/>
+
+                        <!-- Op 19: Gaussian Blur -->
+                        <DockPanel>
+                            <TextBlock Text="19. GAUSSIAN BLUR" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_filter_blur" Text="3 px" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Slider x:Name="sld_blur_radius" Minimum="1" Maximum="20" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnBlurSliderChanged"/>
+                        <Button x:Name="btn_op_blur" Content="Apply Gaussian Blur" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,4,0,12" Click="OnApplyBlurClick"/>
+
+                        <!-- Op 20: Sharpen -->
+                        <DockPanel>
+                            <TextBlock Text="20. SHARPEN (UNSHARP MASK)" Style="{StaticResource sc_section_header}" DockPanel.Dock="Left"/>
+                            <TextBlock x:Name="lbl_filter_sharpen" Text="60%" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Slider x:Name="sld_sharpen_amount" Minimum="10" Maximum="200" Value="60" Style="{StaticResource sc_slider}" Tag="sc_slider" ValueChanged="OnSharpenSliderChanged"/>
+                        <Button x:Name="btn_op_sharpen" Content="Apply Sharpen" Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Margin="0,4,0,6" Click="OnApplySharpenClick"/>
+                    </StackPanel>
+
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</UserControl>
