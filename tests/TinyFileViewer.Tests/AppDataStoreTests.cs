@@ -489,4 +489,19 @@ public sealed class AppDataStoreTests : IDisposable
         Assert.Single(inherited.FilePaths);
         Assert.Equal("#10B981", inherited.FileHighlightColors[Path.GetFullPath(docA)]);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void HighlightColorLookup_WithEmptyOrWhitespacePath_ReturnsNullWithoutThrowing(string emptyPath)
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var ws = store.GetActiveWorkspace();
+        var group = ws.PinnedGroups.First();
+
+        Assert.Null(store.GetFileHighlightColor(emptyPath, group.Id));
+        Assert.Null(store.GetPinnedFileHighlightColor(ws.Id, group.Id, emptyPath));
+    }
 }

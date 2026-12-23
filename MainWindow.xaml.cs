@@ -618,7 +618,9 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs)
         {
             bool isActive = !_showingHome && _activeTab == tab;
-            string? highlightHex = _appDataStore.GetFileHighlightColor(tab.FilePath, ctrl_doc_center.ActiveGroupId);
+            string? highlightHex = tab.IsCompare || string.IsNullOrWhiteSpace(tab.FilePath)
+                ? null
+                : _appDataStore.GetFileHighlightColor(tab.FilePath, ctrl_doc_center.ActiveGroupId);
             Color? highlightColor = HighlightBrushHelper.TryParseHexColor(highlightHex);
 
             var pill = new Border

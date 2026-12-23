@@ -410,6 +410,7 @@ public sealed class JsonAppDataStore : IAppDataStore
 
     public string? GetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath)
     {
+        if (string.IsNullOrWhiteSpace(filePath)) return null;
         string normalized = NormalizePath(filePath);
         lock (_sync)
         {
@@ -422,6 +423,7 @@ public sealed class JsonAppDataStore : IAppDataStore
 
     public string? GetFileHighlightColor(string filePath, string? preferredGroupId = null)
     {
+        if (string.IsNullOrWhiteSpace(filePath)) return null;
         string normalized = NormalizePath(filePath);
         lock (_sync)
         {
