@@ -8,6 +8,8 @@ namespace TinyFileViewer.Presentation.Controls;
 
 public partial class WorkspacePickerControl : UserControl
 {
+    private sealed record WorkspaceOption(string Id, string Name);
+
     private IAppDataStore? _appData;
     private bool _isUpdatingWorkspaces;
     private bool _isRenamingWorkspace;
@@ -35,7 +37,10 @@ public partial class WorkspacePickerControl : UserControl
         _isUpdatingWorkspaces = true;
         try
         {
-            cmb_workspace_selector.ItemsSource = _appData.State.Workspaces.ToList();
+            // Project to fresh immutable items so WPF ComboBox always refreshes SelectionBoxItem after rename.
+            cmb_workspace_selector.ItemsSource = _appData.State.Workspaces
+                .Select(w => new WorkspaceOption(w.Id, w.Name))
+                .ToList();
             cmb_workspace_selector.SelectedValue = activeWorkspace.Id;
         }
         finally

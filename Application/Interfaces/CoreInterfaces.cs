@@ -101,6 +101,7 @@ public interface IAppDataStore
     void RenamePinnedGroup(string groupId, string newName);
     void RenamePinnedGroup(string workspaceId, string groupId, string newName);
     PinnedDocumentGroup? SharePinnedGroup(string sourceWorkspaceId, string groupId, string targetWorkspaceId);
+    int SharePinnedGroupToAll(string sourceWorkspaceId, string groupId);
     void PinFileToGroup(string groupId, string filePath);
     void PinFileToGroup(string workspaceId, string groupId, string filePath);
     void UnpinFileFromGroup(string groupId, string filePath);

@@ -434,4 +434,59 @@ public sealed class AppDataStoreTests : IDisposable
         Assert.Null(store.SharePinnedGroup(ws.Id, "missing-group", "missing-ws"));
         Assert.Null(store.SharePinnedGroup("missing-ws", group.Id, ws.Id));
     }
+
+    [Fact]
+    public void SharePinnedGroup_CalledTwiceToSameTarget_UpdatesExistingSharedCopyWithoutDuplicate()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var sourceWs = store.GetActiveWorkspace();
+        var targetWs = store.CreateWorkspace("Target WS");
+        var sourceGroup = store.CreatePinnedGroup(sourceWs.Id, "Docs");
+        string docA = Path.Combine(_tempDir, "a.md");
+        string docB = Path.Combine(_tempDir, "b.md");
+        store.PinFileToGroup(sourceWs.Id, sourceGroup.Id, docA);
+
+        var first = store.SharePinnedGroup(sourceWs.Id, sourceGroup.Id, targetWs.Id);
+        Assert.NotNull(first);
+        Assert.Equal(sourceGroup.Id, first.SharedFromGroupId);
+
+        store.PinFileToGroup(sourceWs.Id, sourceGroup.Id, docB);
+        var second = store.SharePinnedGroup(sourceWs.Id, sourceGroup.Id, targetWs.Id);
+        Assert.NotNull(second);
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal(2, second.FilePaths.Count);
+        Assert.Single(targetWs.PinnedGroups, g => g.SharedFromGroupId == sourceGroup.Id);
+    }
+
+    [Fact]
+    public void SharePinnedGroupToAll_MarksPublicSharesToAllWorkspacesAndCopiesToNewWorkspaces()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var sourceWs = store.GetActiveWorkspace();
+        var ws2 = store.CreateWorkspace("Workspace 2");
+        var ws3 = store.CreateWorkspace("Workspace 3");
+        var sourceGroup = store.CreatePinnedGroup(sourceWs.Id, "Public Specs");
+        string docA = Path.Combine(_tempDir, "public-a.md");
+        store.PinFileToGroup(sourceWs.Id, sourceGroup.Id, docA);
+        store.SetPinnedFileHighlightColor(sourceWs.Id, sourceGroup.Id, docA, "#10B981");
+
+        int sharedCount = store.SharePinnedGroupToAll(sourceWs.Id, sourceGroup.Id);
+        Assert.Equal(2, sharedCount);
+        Assert.True(sourceGroup.IsPublic);
+
+        Assert.Contains(ws2.PinnedGroups, g => g.SharedFromGroupId == sourceGroup.Id && g.Name == "Public Specs");
+        Assert.Contains(ws3.PinnedGroups, g => g.SharedFromGroupId == sourceGroup.Id && g.Name == "Public Specs");
+
+        // Creating a new workspace later should automatically receive public pinned groups
+        var ws4 = store.CreateWorkspace("Workspace 4");
+        var inherited = ws4.PinnedGroups.FirstOrDefault(g => g.SharedFromGroupId == sourceGroup.Id);
+        Assert.NotNull(inherited);
+        Assert.Equal("Public Specs", inherited.Name);
+        Assert.Single(inherited.FilePaths);
+        Assert.Equal("#10B981", inherited.FileHighlightColors[Path.GetFullPath(docA)]);
+    }
 }

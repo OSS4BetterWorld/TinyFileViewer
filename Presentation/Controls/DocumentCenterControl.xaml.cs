@@ -268,20 +268,29 @@ public partial class DocumentCenterControl : UserControl
             renameItem.Click += (_, _) => BeginRenameGroup(id);
 
             var shareItem = new MenuItem { Header = "Share to Workspace" };
+            var shareAllItem = new MenuItem
+            {
+                Header = "Share All (Public)",
+                IsChecked = group.IsPublic
+            };
+            shareAllItem.Click += (_, _) => ShareGroupToAllWorkspaces(id);
+            shareItem.Items.Add(shareAllItem);
+
             var activeWorkspaceId = _appData.GetActiveWorkspace().Id;
             var otherWorkspaces = _appData.State.Workspaces
                 .Where(w => !string.Equals(w.Id, activeWorkspaceId, StringComparison.Ordinal))
                 .ToList();
-            if (otherWorkspaces.Count == 0)
+            if (otherWorkspaces.Count > 0)
             {
-                shareItem.IsEnabled = false;
-            }
-            else
-            {
+                shareItem.Items.Add(new Separator());
                 foreach (var targetWs in otherWorkspaces)
                 {
                     string targetWsId = targetWs.Id;
-                    var targetItem = new MenuItem { Header = targetWs.Name };
+                    var targetItem = new MenuItem
+                    {
+                        Header = targetWs.Name,
+                        IsChecked = IsGroupSharedToWorkspace(group.Id, targetWs)
+                    };
                     targetItem.Click += (_, _) => ShareGroupToWorkspaces(id, [targetWsId]);
                     shareItem.Items.Add(targetItem);
                 }
@@ -293,16 +302,17 @@ public partial class DocumentCenterControl : UserControl
             menu.Items.Add(shareItem);
             menu.Items.Add(deleteItem);
             btn.ContextMenu = menu;
+            if (group.IsPublic)
+            {
+                btn.ToolTip = "Shared to all workspaces (Public)";
+            }
 
             sp_group_tabs.Children.Add(btn);
         }
 
-        bool hasOtherWorkspaces = _appData.State.Workspaces.Count > 1;
         btn_dc_rename_group.IsEnabled = _activeGroupId is not null && groups.Count > 0;
-        btn_dc_share_group.IsEnabled = _activeGroupId is not null && groups.Count > 0 && hasOtherWorkspaces;
-        btn_dc_share_group.ToolTip = hasOtherWorkspaces
-            ? "Share active pinned group to another workspace"
-            : "Create another workspace to share this group";
+        btn_dc_share_group.IsEnabled = _activeGroupId is not null && groups.Count > 0;
+        btn_dc_share_group.ToolTip = "Share active pinned group to workspaces or All (Public)";
         btn_dc_delete_group.IsEnabled = canDelete;
     }
 
@@ -885,18 +895,13 @@ public partial class DocumentCenterControl : UserControl
         var otherWorkspaces = _appData.State.Workspaces
             .Where(w => !string.Equals(w.Id, activeWorkspace.Id, StringComparison.Ordinal))
             .ToList();
-        if (otherWorkspaces.Count == 0)
-        {
-            StatusChanged?.Invoke(this, "Create another workspace before sharing a pinned group.");
-            return;
-        }
 
         var container = new Border
         {
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(10),
-            MinWidth = 220
+            MinWidth = 240
         };
         container.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
         container.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
@@ -919,30 +924,91 @@ public partial class DocumentCenterControl : UserControl
             Content = "Share",
             Style = (Style)FindResource("sc_btn_primary"),
             Tag = "sc_btn_primary",
-            Padding = new Thickness(10, 4, 10, 4),
-            IsEnabled = otherWorkspaces.Count == 1
+            Padding = new Thickness(10, 4, 10, 4)
         };
+
+        bool isSyncingCheckBoxes = false;
+        var cbPublic = new CheckBox
+        {
+            Name = "chk_share_all_public",
+            Content = "Share All (Public)",
+            Tag = "sc_checkbox",
+            IsChecked = group.IsPublic,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        cbPublic.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
 
         void SyncShareButtonState()
         {
-            btnShare.IsEnabled = checkBoxes.Any(c => c.Box.IsChecked == true);
+            btnShare.IsEnabled = cbPublic.IsChecked == true || checkBoxes.Any(c => c.Box.IsChecked == true);
+        }
+
+        cbPublic.Checked += (_, _) =>
+        {
+            if (isSyncingCheckBoxes) return;
+            isSyncingCheckBoxes = true;
+            try
+            {
+                foreach (var (box, _) in checkBoxes)
+                {
+                    box.IsChecked = true;
+                }
+            }
+            finally
+            {
+                isSyncingCheckBoxes = false;
+            }
+            SyncShareButtonState();
+        };
+        cbPublic.Unchecked += (_, _) => SyncShareButtonState();
+
+        root.Children.Add(CreateShareOptionRow(cbPublic, group.IsPublic, "Public (shared to all workspaces)"));
+
+        if (otherWorkspaces.Count > 0)
+        {
+            var divider = new Border
+            {
+                Height = 1,
+                Margin = new Thickness(0, 4, 0, 4)
+            };
+            divider.SetResourceReference(Border.BackgroundProperty, "BorderSubtleBrush");
+            root.Children.Add(divider);
         }
 
         foreach (var targetWs in otherWorkspaces)
         {
+            bool isAlreadyShared = IsGroupSharedToWorkspace(group.Id, targetWs);
             var cb = new CheckBox
             {
                 Content = targetWs.Name,
                 Tag = "sc_checkbox",
-                IsChecked = otherWorkspaces.Count == 1,
-                Margin = new Thickness(0, 3, 0, 3)
+                IsChecked = group.IsPublic || isAlreadyShared || otherWorkspaces.Count == 1,
+                VerticalAlignment = VerticalAlignment.Center
             };
             cb.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
             cb.Checked += (_, _) => SyncShareButtonState();
-            cb.Unchecked += (_, _) => SyncShareButtonState();
+            cb.Unchecked += (_, _) =>
+            {
+                if (!isSyncingCheckBoxes && cbPublic.IsChecked == true)
+                {
+                    isSyncingCheckBoxes = true;
+                    try
+                    {
+                        cbPublic.IsChecked = false;
+                    }
+                    finally
+                    {
+                        isSyncingCheckBoxes = false;
+                    }
+                }
+                SyncShareButtonState();
+            };
             checkBoxes.Add((cb, targetWs.Id));
-            root.Children.Add(cb);
+            root.Children.Add(CreateShareOptionRow(cb, isAlreadyShared, "Already shared to this workspace"));
         }
+
+        SyncShareButtonState();
 
         var actions = new StackPanel
         {
@@ -964,12 +1030,20 @@ public partial class DocumentCenterControl : UserControl
 
         btnShare.Click += (_, _) =>
         {
+            bool shareAllPublic = cbPublic.IsChecked == true;
             var selectedIds = checkBoxes
                 .Where(c => c.Box.IsChecked == true)
                 .Select(c => c.WorkspaceId)
                 .ToList();
             CloseShareGroupPopup();
-            ShareGroupToWorkspaces(group.Id, selectedIds);
+            if (shareAllPublic)
+            {
+                ShareGroupToAllWorkspaces(group.Id);
+            }
+            else
+            {
+                ShareGroupToWorkspaces(group.Id, selectedIds);
+            }
         };
 
         actions.Children.Add(btnCancel);
@@ -1009,6 +1083,55 @@ public partial class DocumentCenterControl : UserControl
         }
     }
 
+    private static bool IsGroupSharedToWorkspace(string sourceGroupId, Workspace targetWorkspace)
+        => targetWorkspace.PinnedGroups.Any(g =>
+            string.Equals(g.SharedFromGroupId, sourceGroupId, StringComparison.Ordinal));
+
+    private static Grid CreateShareOptionRow(CheckBox checkBox, bool showCheckMark, string checkMarkToolTip)
+    {
+        var row = new Grid { Margin = new Thickness(0, 3, 0, 3) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        Grid.SetColumn(checkBox, 0);
+        row.Children.Add(checkBox);
+
+        if (showCheckMark)
+        {
+            var checkMark = new TextBlock
+            {
+                Text = "✓",
+                FontSize = 12,
+                FontWeight = FontWeights.Bold,
+                Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = checkMarkToolTip
+            };
+            checkMark.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+            Grid.SetColumn(checkMark, 1);
+            row.Children.Add(checkMark);
+        }
+
+        return row;
+    }
+
+    private void ShareGroupToAllWorkspaces(string groupId)
+    {
+        if (_appData is null) return;
+
+        var activeWorkspace = _appData.GetActiveWorkspace();
+        var sourceGroup = activeWorkspace.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+        if (sourceGroup is null) return;
+
+        int sharedCount = _appData.SharePinnedGroupToAll(activeWorkspace.Id, groupId);
+        RenderGroupTabs();
+        StatusChanged?.Invoke(
+            this,
+            sharedCount > 0
+                ? $"Shared group '{sourceGroup.Name}' to all workspaces (Public)"
+                : $"Marked group '{sourceGroup.Name}' as Public");
+    }
+
     private void ShareGroupToWorkspaces(string groupId, IReadOnlyList<string> targetWorkspaceIds)
     {
         if (_appData is null || targetWorkspaceIds.Count == 0) return;
@@ -1028,6 +1151,11 @@ public partial class DocumentCenterControl : UserControl
                 lastTargetName = _appData.State.Workspaces
                     .FirstOrDefault(w => string.Equals(w.Id, targetId, StringComparison.Ordinal))?.Name;
             }
+        }
+
+        if (sharedCount > 0)
+        {
+            RenderGroupTabs();
         }
 
         if (sharedCount == 1 && !string.IsNullOrWhiteSpace(lastTargetName))

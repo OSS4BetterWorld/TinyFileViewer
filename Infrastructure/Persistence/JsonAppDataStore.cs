@@ -172,6 +172,19 @@ public sealed class JsonAppDataStore : IAppDataStore
                 ]
             };
 
+            var seenPublicGroupIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var existingWs in State.Workspaces)
+            {
+                foreach (var group in existingWs.PinnedGroups)
+                {
+                    if (!group.IsPublic) continue;
+                    string originId = string.IsNullOrWhiteSpace(group.SharedFromGroupId) ? group.Id : group.SharedFromGroupId;
+                    if (!seenPublicGroupIds.Add(originId)) continue;
+
+                    created.PinnedGroups.Add(CloneSharedGroup(group, originId));
+                }
+            }
+
             State.Workspaces.Add(created);
             State.ActiveWorkspaceId = created.Id;
         }
@@ -287,18 +300,68 @@ public sealed class JsonAppDataStore : IAppDataStore
                 return null;
             }
 
-            sharedGroup = new PinnedDocumentGroup
-            {
-                Name = sourceGroup.Name,
-                FilePaths = [.. sourceGroup.FilePaths],
-                FileHighlightColors = new Dictionary<string, string>(sourceGroup.FileHighlightColors, StringComparer.OrdinalIgnoreCase)
-            };
-            targetWs.PinnedGroups.Add(sharedGroup);
+            sharedGroup = UpsertSharedGroup(targetWs, sourceGroup);
         }
 
         Save();
         return sharedGroup;
     }
+
+    public int SharePinnedGroupToAll(string sourceWorkspaceId, string groupId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceWorkspaceId) || string.IsNullOrWhiteSpace(groupId))
+        {
+            return 0;
+        }
+
+        int sharedCount = 0;
+        lock (_sync)
+        {
+            var sourceWs = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, sourceWorkspaceId, StringComparison.Ordinal));
+            var sourceGroup = sourceWs?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            if (sourceWs is null || sourceGroup is null)
+            {
+                return 0;
+            }
+
+            sourceGroup.IsPublic = true;
+            foreach (var targetWs in State.Workspaces)
+            {
+                if (string.Equals(targetWs.Id, sourceWorkspaceId, StringComparison.Ordinal)) continue;
+                UpsertSharedGroup(targetWs, sourceGroup);
+                sharedCount++;
+            }
+        }
+
+        Save();
+        return sharedCount;
+    }
+
+    private static PinnedDocumentGroup UpsertSharedGroup(Workspace targetWs, PinnedDocumentGroup sourceGroup)
+    {
+        var existing = targetWs.PinnedGroups.FirstOrDefault(g =>
+            string.Equals(g.SharedFromGroupId, sourceGroup.Id, StringComparison.Ordinal));
+        if (existing is not null)
+        {
+            existing.Name = sourceGroup.Name;
+            existing.FilePaths = [.. sourceGroup.FilePaths];
+            existing.FileHighlightColors = new Dictionary<string, string>(sourceGroup.FileHighlightColors, StringComparer.OrdinalIgnoreCase);
+            return existing;
+        }
+
+        var cloned = CloneSharedGroup(sourceGroup, sourceGroup.Id);
+        targetWs.PinnedGroups.Add(cloned);
+        return cloned;
+    }
+
+    private static PinnedDocumentGroup CloneSharedGroup(PinnedDocumentGroup sourceGroup, string sourceGroupId)
+        => new()
+        {
+            Name = sourceGroup.Name,
+            FilePaths = [.. sourceGroup.FilePaths],
+            FileHighlightColors = new Dictionary<string, string>(sourceGroup.FileHighlightColors, StringComparer.OrdinalIgnoreCase),
+            SharedFromGroupId = sourceGroupId
+        };
 
     public void PinFileToGroup(string groupId, string filePath)
         => PinFileToGroup(GetActiveWorkspace().Id, groupId, filePath);
