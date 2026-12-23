@@ -10,6 +10,7 @@ using TinyFileViewer.Application.Services;
 using TinyFileViewer.Application.Telemetry;
 using TinyFileViewer.Domain;
 using TinyFileViewer.Infrastructure.Files;
+using TinyFileViewer.Infrastructure.Parsing;
 using TinyFileViewer.Presentation.Virtualization;
 
 namespace TinyFileViewer.Presentation.Controls;
@@ -39,6 +40,13 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private bool[]? _inBlockCommentAtLineStart;
     private bool _isUpdatingSyntaxCombo;
     private bool _autoDetectSyntax;
+
+    // SQL Side Panel state
+    private readonly ISqlQueryAnalyzer _sqlQueryAnalyzer = new SqlQueryAnalyzer();
+    private SqlQueryInsights _sqlInsights = SqlQueryInsights.Empty;
+    private bool _isSqlPanelExpanded = true;
+    private bool _isUpdatingSqlToggle;
+    private double _sqlPanelWidth = 340;
 
     // Edit Mode state
     private bool _isEditMode;
@@ -387,6 +395,10 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         UpdateDirtyState(!string.Equals(txt_text_editor.Text, _savedText, StringComparison.Ordinal));
         UpdateEditorLineNumbers();
         UpdateEditorCaretStatus();
+        if (IsSqlLanguageActive())
+        {
+            RefreshSqlInsights(txt_text_editor.Text);
+        }
         EditorTextChanged?.Invoke(this, txt_text_editor.Text);
     }
 
@@ -642,6 +654,8 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             GetLineStartState = GetBlockCommentStartState,
             Revision = nextRev
         };
+
+        UpdateSqlPanelForLanguage(language);
     }
 
     private SyntaxLineState GetBlockCommentStartState(int oneBasedLineNumber)
@@ -1130,4 +1144,222 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
     private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject =>
         VisualTreeSearch.FindVisualChild<T>(parent);
+
+    // --- Collapsible SQL Side Panel ---
+
+    private bool IsSqlLanguageActive() =>
+        string.Equals(SyntaxContext?.Language.Id, "sql", StringComparison.OrdinalIgnoreCase);
+
+    private void UpdateSqlPanelForLanguage(SyntaxLanguage language)
+    {
+        bool isSql = string.Equals(language.Id, "sql", StringComparison.OrdinalIgnoreCase);
+        if (isSql)
+        {
+            btn_sql_panel_toggle.Visibility = Visibility.Visible;
+            _isUpdatingSqlToggle = true;
+            btn_sql_panel_toggle.IsChecked = _isSqlPanelExpanded;
+            _isUpdatingSqlToggle = false;
+            SetSqlPanelVisible(_isSqlPanelExpanded);
+            RefreshSqlInsights();
+        }
+        else
+        {
+            btn_sql_panel_toggle.Visibility = Visibility.Collapsed;
+            SetSqlPanelVisible(false);
+            _sqlInsights = SqlQueryInsights.Empty;
+        }
+    }
+
+    private void SetSqlPanelVisible(bool visible)
+    {
+        if (visible)
+        {
+            panel_sql_side.Visibility = Visibility.Visible;
+            splitter_sql_panel.Visibility = Visibility.Visible;
+            col_sql_splitter.Width = new GridLength(4);
+            col_sql_panel.Width = new GridLength(_sqlPanelWidth);
+        }
+        else
+        {
+            if (panel_sql_side.Visibility == Visibility.Visible && col_sql_panel.ActualWidth > 120)
+            {
+                _sqlPanelWidth = col_sql_panel.ActualWidth;
+            }
+            panel_sql_side.Visibility = Visibility.Collapsed;
+            splitter_sql_panel.Visibility = Visibility.Collapsed;
+            col_sql_splitter.Width = new GridLength(0);
+            col_sql_panel.Width = new GridLength(0);
+        }
+    }
+
+    private void OnSqlPanelToggled(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingSqlToggle) return;
+        _isSqlPanelExpanded = btn_sql_panel_toggle.IsChecked == true;
+        SetSqlPanelVisible(_isSqlPanelExpanded);
+        if (_isSqlPanelExpanded)
+        {
+            RefreshSqlInsights();
+        }
+        StatusChanged?.Invoke(this, _isSqlPanelExpanded ? "SQL Fields panel expanded" : "SQL Fields panel collapsed");
+    }
+
+    private void OnSqlPanelCollapseClick(object sender, RoutedEventArgs e)
+    {
+        btn_sql_panel_toggle.IsChecked = false;
+    }
+
+    private void RefreshSqlInsights(string? overrideText = null)
+    {
+        if (!IsSqlLanguageActive())
+        {
+            _sqlInsights = SqlQueryInsights.Empty;
+            ApplySqlFilter();
+            return;
+        }
+
+        string sqlText;
+        if (overrideText is not null)
+        {
+            sqlText = overrideText;
+        }
+        else if (_isEditMode)
+        {
+            sqlText = txt_text_editor.Text;
+        }
+        else if (_source is not null && _source.LineCount > 0)
+        {
+            int maxLines = Math.Min(_source.LineCount, 20000);
+            IReadOnlyList<TextLine> lines = _source.GetLines(0, maxLines);
+            sqlText = string.Join(Environment.NewLine, lines.Select(l => l.Text));
+        }
+        else
+        {
+            sqlText = string.Empty;
+        }
+
+        _sqlInsights = _sqlQueryAnalyzer.Analyze(sqlText);
+        ApplySqlFilter();
+    }
+
+    private void ApplySqlFilter()
+    {
+        string filter = txt_sql_filter.Text.Trim();
+        bool hasFilter = !string.IsNullOrEmpty(filter);
+
+        List<SqlFieldValuePair> selectList = hasFilter
+            ? _sqlInsights.SelectPairs.Where(p => MatchesSqlFilter(p, filter)).ToList()
+            : [.. _sqlInsights.SelectPairs];
+
+        List<SqlFieldValuePair> whereList = hasFilter
+            ? _sqlInsights.WherePairs.Where(p => MatchesSqlFilter(p, filter)).ToList()
+            : [.. _sqlInsights.WherePairs];
+
+        ic_sql_select_pairs.ItemsSource = selectList;
+        ic_sql_where_pairs.ItemsSource = whereList;
+
+        lbl_sql_select_header.Text = $"SELECT ({selectList.Count})";
+        lbl_sql_select_header.Visibility = selectList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        lbl_sql_where_header.Text = $"WHERE ({whereList.Count})";
+        lbl_sql_where_header.Visibility = whereList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        int total = selectList.Count + whereList.Count;
+        lbl_sql_count.Text = total.ToString();
+        lbl_sql_empty.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static bool MatchesSqlFilter(SqlFieldValuePair pair, string filter) =>
+        pair.Key.Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+        pair.DisplayValue.Contains(filter, StringComparison.OrdinalIgnoreCase);
+
+    private void OnSqlFilterTextChanged(object sender, TextChangedEventArgs e)
+    {
+        ApplySqlFilter();
+    }
+
+    private void OnSqlCopyAllClick(object sender, RoutedEventArgs e)
+    {
+        if (_clipboard is null || _sqlInsights.TotalCount == 0) return;
+
+        var sb = new StringBuilder();
+        if (_sqlInsights.SelectPairs.Count > 0)
+        {
+            sb.AppendLine("[SELECT]");
+            foreach (var p in _sqlInsights.SelectPairs)
+            {
+                sb.AppendLine($"{p.Key} = {p.DisplayValue}");
+            }
+        }
+        if (_sqlInsights.WherePairs.Count > 0)
+        {
+            if (sb.Length > 0) sb.AppendLine();
+            sb.AppendLine("[WHERE]");
+            foreach (var p in _sqlInsights.WherePairs)
+            {
+                sb.AppendLine($"{p.Key} = {p.DisplayValue}");
+            }
+        }
+
+        _clipboard.SetText(sb.ToString().TrimEnd());
+        StatusChanged?.Invoke(this, $"Copied {_sqlInsights.TotalCount} SQL field/value pair(s)");
+    }
+
+    private void OnSqlPairRowClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: SqlFieldValuePair pair })
+        {
+            JumpToSqlLine(pair.LineNumber);
+        }
+    }
+
+    private void OnSqlPairCopyClick(object sender, RoutedEventArgs e)
+    {
+        if (_clipboard is not null && sender is MenuItem { DataContext: SqlFieldValuePair pair })
+        {
+            _clipboard.SetText($"{pair.Key} = {pair.DisplayValue}");
+            StatusChanged?.Invoke(this, $"Copied: {pair.Key} = {pair.DisplayValue}");
+        }
+    }
+
+    private void OnSqlPairCopyValueClick(object sender, RoutedEventArgs e)
+    {
+        if (_clipboard is not null && sender is MenuItem { DataContext: SqlFieldValuePair pair })
+        {
+            _clipboard.SetText(pair.DisplayValue);
+            StatusChanged?.Invoke(this, $"Copied value: {pair.DisplayValue}");
+        }
+    }
+
+    private void OnSqlPairGoToLineClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { DataContext: SqlFieldValuePair pair })
+        {
+            JumpToSqlLine(pair.LineNumber);
+        }
+    }
+
+    private void JumpToSqlLine(int oneBasedLine)
+    {
+        if (_isEditMode)
+        {
+            int lineIdx = Math.Clamp(oneBasedLine - 1, 0, Math.Max(0, txt_text_editor.LineCount - 1));
+            txt_text_editor.Focus();
+            txt_text_editor.ScrollToLine(lineIdx);
+            int charIndex = txt_text_editor.GetCharacterIndexFromLineIndex(lineIdx);
+            if (charIndex >= 0)
+            {
+                int len = txt_text_editor.GetLineLength(lineIdx);
+                txt_text_editor.Select(charIndex, Math.Max(0, len));
+            }
+            StatusChanged?.Invoke(this, $"Jumped to line {oneBasedLine:N0}");
+            return;
+        }
+
+        if (_source is null || _source.LineCount == 0) return;
+        int clamped = Math.Clamp(oneBasedLine, 1, _source.LineCount);
+        lst_text_virtual.SelectedIndex = clamped - 1;
+        lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[clamped - 1]);
+        StatusChanged?.Invoke(this, $"Jumped to line {clamped:N0}");
+    }
 }

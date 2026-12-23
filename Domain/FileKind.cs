@@ -14,5 +14,6 @@ public enum FileKind
     Xlsx = 6,
     Docx = 7,
     Html = 8,
-    Pdf = 9
+    Pdf = 9,
+    Sqlite = 10
 }

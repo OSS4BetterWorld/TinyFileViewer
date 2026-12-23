@@ -41,6 +41,23 @@ public interface IDocxDocumentReader
     Task<DocxDocumentData> ReadAsync(string filePath, CancellationToken cancellationToken = default);
 }
 
+public interface ISqliteDatabaseReader
+{
+    Task<SqliteDatabaseSummary> ReadSummaryAsync(string filePath, CancellationToken cancellationToken = default);
+    Task<SqliteQueryResult> ReadTableRowsAsync(
+        string filePath,
+        string tableName,
+        int offset = 0,
+        int limit = 500,
+        string? filterText = null,
+        CancellationToken cancellationToken = default);
+    Task<SqliteQueryResult> ExecuteReadOnlyQueryAsync(
+        string filePath,
+        string sql,
+        int limit = 1000,
+        CancellationToken cancellationToken = default);
+}
+
 public interface IMarkdownParser
 {
     MarkdownDocument Parse(string markdown);
@@ -141,4 +158,9 @@ public interface IFileCompareService
         string leftPath,
         string rightPath,
         CancellationToken ct = default);
+}
+
+public interface ISqlQueryAnalyzer
+{
+    SqlQueryInsights Analyze(string sqlText);
 }
