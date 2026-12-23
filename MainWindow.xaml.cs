@@ -468,24 +468,39 @@ public partial class MainWindow : Window
             titleBtn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
             titleBtn.Click += (_, _) => ActivateTab(tab);
 
+            string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+            var activeGroup = groupId is not null
+                ? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == groupId)
+                : null;
+            bool isPinned = activeGroup?.FilePaths.Any(p => string.Equals(p, tab.FilePath, StringComparison.OrdinalIgnoreCase)) == true;
+
             var pinBtn = new Button
             {
-                Content = "Pin",
+                Content = isPinned ? "Unpin" : "Pin",
                 Style = (Style)FindResource("sc_btn"),
                 Padding = new Thickness(5, 1, 5, 1),
                 FontSize = 10,
                 Margin = new Thickness(4, 0, 0, 0),
-                ToolTip = "Pin to active Document Center group"
+                ToolTip = isPinned ? "Unpin from active Document Center group" : "Pin to active Document Center group"
             };
             pinBtn.Click += (_, _) =>
             {
-                string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-                if (groupId is not null)
+                string? targetGroupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+                if (targetGroupId is null) return;
+
+                if (isPinned)
                 {
-                    _appDataStore.PinFileToGroup(groupId, tab.FilePath);
-                    ctrl_doc_center.Refresh();
+                    _appDataStore.UnpinFileFromGroup(targetGroupId, tab.FilePath);
+                    lbl_status_message.Text = $"Unpinned {Path.GetFileName(tab.FilePath)}";
+                }
+                else
+                {
+                    _appDataStore.PinFileToGroup(targetGroupId, tab.FilePath);
                     lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
                 }
+
+                ctrl_doc_center.Refresh();
+                RenderTabStrip();
             };
 
             var closeBtn = new Button
@@ -531,6 +546,7 @@ public partial class MainWindow : Window
         }
 
         ctrl_doc_center.Refresh();
+        RenderTabStrip();
         lbl_status_message.Text = $"Pinned {_tabs.Count} document(s)";
     }
 
