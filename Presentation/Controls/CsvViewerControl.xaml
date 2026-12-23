@@ -89,23 +89,10 @@
                 </ContextMenu>
             </DataGrid.ContextMenu>
             <DataGrid.ColumnHeaderStyle>
-                <Style TargetType="DataGridColumnHeader">
-                    <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}"/>
-                    <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
-                    <Setter Property="BorderThickness" Value="0,0,1,1"/>
-                    <Setter Property="Padding" Value="8,6"/>
-                    <Setter Property="FontWeight" Value="SemiBold"/>
-                </Style>
+                <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource sc_datagrid_column_header}"/>
             </DataGrid.ColumnHeaderStyle>
             <DataGrid.RowHeaderStyle>
-                <Style TargetType="DataGridRowHeader">
-                    <Setter Property="Background" Value="{DynamicResource BgSecondaryBrush}"/>
-                    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
-                    <Setter Property="BorderThickness" Value="0,0,1,1"/>
-                    <Setter Property="HorizontalContentAlignment" Value="Right"/>
-                    <Setter Property="Padding" Value="6,2"/>
+                <Style TargetType="DataGridRowHeader" BasedOn="{StaticResource sc_datagrid_row_header}">
                     <Setter Property="Content" Value="{Binding RowNumber}"/>
                 </Style>
             </DataGrid.RowHeaderStyle>

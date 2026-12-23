@@ -64,6 +64,27 @@ public partial class WorkspacePickerControl : UserControl
         StatusChanged?.Invoke(this, $"Switched to workspace '{active.Name}'");
     }
 
+    public void CycleWorkspace(bool forward = true)
+    {
+        if (_appData is null) return;
+        var workspaces = _appData.State.Workspaces;
+        if (workspaces.Count <= 1) return;
+
+        var active = _appData.GetActiveWorkspace();
+        int currentIndex = workspaces.FindIndex(w => string.Equals(w.Id, active.Id, StringComparison.Ordinal));
+        if (currentIndex < 0) currentIndex = 0;
+
+        int nextIndex = forward
+            ? (currentIndex + 1) % workspaces.Count
+            : (currentIndex - 1 + workspaces.Count) % workspaces.Count;
+
+        var next = workspaces[nextIndex];
+        _appData.SetActiveWorkspace(next.Id);
+        Refresh();
+        ActiveWorkspaceChanged?.Invoke(this, next);
+        StatusChanged?.Invoke(this, $"Switched to workspace '{next.Name}'");
+    }
+
     private void OnNewWorkspaceClick(object sender, RoutedEventArgs e)
     {
         if (_appData is null) return;

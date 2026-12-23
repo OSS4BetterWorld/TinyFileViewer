@@ -362,6 +362,26 @@
         <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
     </Style>
 
+    <!-- sc_datagrid_column_header: Shared DataGrid Column Header -->
+    <Style x:Key="sc_datagrid_column_header" TargetType="DataGridColumnHeader">
+        <Setter Property="Background" Value="{DynamicResource DataGridHeaderBgBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+        <Setter Property="BorderThickness" Value="0,0,1,1"/>
+        <Setter Property="Padding" Value="8,6"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+
+    <!-- sc_datagrid_row_header: Shared DataGrid Row Header -->
+    <Style x:Key="sc_datagrid_row_header" TargetType="DataGridRowHeader">
+        <Setter Property="Background" Value="{DynamicResource DataGridHeaderBgBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+        <Setter Property="BorderThickness" Value="0,0,1,1"/>
+        <Setter Property="HorizontalContentAlignment" Value="Right"/>
+        <Setter Property="Padding" Value="6,2"/>
+    </Style>
+
     <!-- sc_datagrid_virtual: Virtualized CSV DataGrid -->
     <Style x:Key="sc_datagrid_virtual" TargetType="DataGrid">
         <Setter Property="Background" Value="{DynamicResource BgPrimaryBrush}"/>
@@ -371,6 +391,8 @@
         <Setter Property="GridLinesVisibility" Value="All"/>
         <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource BorderSubtleBrush}"/>
         <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+        <Setter Property="ColumnHeaderStyle" Value="{StaticResource sc_datagrid_column_header}"/>
+        <Setter Property="RowHeaderStyle" Value="{StaticResource sc_datagrid_row_header}"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="EnableRowVirtualization" Value="True"/>
         <Setter Property="EnableColumnVirtualization" Value="True"/>

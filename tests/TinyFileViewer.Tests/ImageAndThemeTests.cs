@@ -80,6 +80,43 @@ public class ImageAndThemeTests : IDisposable
         Assert.Equal("Ocean", manager.CurrentTheme.Name);
     }
 
+    [Fact]
+    public void DarkAndLightThemes_DefineDataGridHeaderBgColor_AndDarkIsDarkerThanBgPrimary()
+    {
+        string darkPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..", "Presentation", "Themes", "DarkTheme.xaml"));
+        string lightPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "..", "..", "..", "..", "..", "Presentation", "Themes", "LightTheme.xaml"));
+
+        var darkXml = System.Xml.Linq.XDocument.Load(darkPath);
+        var lightXml = System.Xml.Linq.XDocument.Load(lightPath);
+        System.Xml.Linq.XNamespace xNs = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+        string? FindColor(System.Xml.Linq.XDocument doc, string key) =>
+            doc.Descendants()
+               .FirstOrDefault(e => e.Name.LocalName == "Color" && (string?)e.Attribute(xNs + "Key") == key)
+               ?.Value;
+
+        string? darkHeaderHex = FindColor(darkXml, "DataGridHeaderBgColor");
+        string? darkBgPrimaryHex = FindColor(darkXml, "BgPrimaryColor");
+        string? lightHeaderHex = FindColor(lightXml, "DataGridHeaderBgColor");
+
+        Assert.NotNull(darkHeaderHex);
+        Assert.NotNull(darkBgPrimaryHex);
+        Assert.NotNull(lightHeaderHex);
+
+        static int ChannelSum(string hex)
+        {
+            hex = hex.TrimStart('#');
+            return Convert.ToInt32(hex[0..2], 16)
+                 + Convert.ToInt32(hex[2..4], 16)
+                 + Convert.ToInt32(hex[4..6], 16);
+        }
+
+        Assert.True(ChannelSum(darkHeaderHex!) < ChannelSum(darkBgPrimaryHex!),
+            $"Expected Dark DataGridHeaderBgColor ({darkHeaderHex}) to be darker than BgPrimaryColor ({darkBgPrimaryHex}).");
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))

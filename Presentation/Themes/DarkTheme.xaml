@@ -13,6 +13,7 @@
     <Color x:Key="AccentColor">#3B82F6</Color>
     <Color x:Key="AccentHoverColor">#60A5FA</Color>
     <Color x:Key="CodeBgColor">#0D1016</Color>
+    <Color x:Key="DataGridHeaderBgColor">#0C0F14</Color>
     <Color x:Key="SelectionOverlayColor">#443B82F6</Color>
     <Color x:Key="HighlightBgColor">#44F59E0B</Color>
     <Color x:Key="HighlightBorderColor">#F59E0B</Color>
@@ -29,6 +30,7 @@
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}"/>
     <SolidColorBrush x:Key="AccentHoverBrush" Color="{StaticResource AccentHoverColor}"/>
     <SolidColorBrush x:Key="CodeBgBrush" Color="{StaticResource CodeBgColor}"/>
+    <SolidColorBrush x:Key="DataGridHeaderBgBrush" Color="{StaticResource DataGridHeaderBgColor}"/>
     <SolidColorBrush x:Key="SelectionOverlayBrush" Color="{StaticResource SelectionOverlayColor}"/>
     <SolidColorBrush x:Key="HighlightBgBrush" Color="{StaticResource HighlightBgColor}"/>
     <SolidColorBrush x:Key="HighlightBorderBrush" Color="{StaticResource HighlightBorderColor}"/>

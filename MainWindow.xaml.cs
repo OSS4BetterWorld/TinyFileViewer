@@ -773,6 +773,13 @@ public partial class MainWindow : Window
 
     private async void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Tab && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            e.Handled = true;
+            ctrl_workspace_picker.CycleWorkspace(forward: !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            return;
+        }
+
         if (e.Key == Key.W &&
             Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
             Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
