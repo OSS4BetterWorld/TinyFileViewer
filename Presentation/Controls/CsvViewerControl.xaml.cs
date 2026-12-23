@@ -21,8 +21,8 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
     private ITextDocumentService? _textDocumentService;
     private bool _isEditMode;
 
-    private readonly HashSet<int> _highlightedRows = [];
-    private readonly HashSet<CsvCellCoord> _highlightedCells = [];
+    private readonly Dictionary<int, string> _highlightedRows = [];
+    private readonly Dictionary<CsvCellCoord, string> _highlightedCells = [];
 
     private double _zoom = 1.0;
     private bool _isPanning;
@@ -43,6 +43,7 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
     public CsvViewerControl()
     {
         InitializeComponent();
+        HighlightBrushHelper.PopulateColorSelector(cmb_csv_highlight_color);
         ctrl_csv_editor.StatusChanged += (_, msg) => StatusChanged?.Invoke(this, msg);
         ctrl_csv_editor.DirtyStateChanged += (_, dirty) => DirtyStateChanged?.Invoke(this, dirty);
         ctrl_csv_editor.FileSaved += (_, path) => FileSaved?.Invoke(this, path);
@@ -79,8 +80,22 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
         if (_appData is not null)
         {
             var saved = _appData.GetCsvHighlights(csvSource.FilePath);
-            foreach (int r in saved.HighlightedRows) _highlightedRows.Add(r);
-            foreach (var c in saved.HighlightedCells) _highlightedCells.Add(c);
+            foreach (int r in saved.HighlightedRows)
+            {
+                _highlightedRows[r] = saved.HighlightedRowColors.TryGetValue(r, out string? hex) ? hex : string.Empty;
+            }
+            foreach (var kvp in saved.HighlightedRowColors)
+            {
+                _highlightedRows[kvp.Key] = kvp.Value;
+            }
+            foreach (var c in saved.HighlightedCells)
+            {
+                _highlightedCells[c] = string.Empty;
+            }
+            foreach (var cc in saved.HighlightedCellColors)
+            {
+                _highlightedCells[new CsvCellCoord(cc.RowIndex, cc.ColumnIndex)] = cc.ColorHex;
+            }
         }
 
         dg_csv_virtual.Columns.Clear();
@@ -227,10 +242,13 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
     {
         if (row.Item is not CsvRowProxy proxy) return;
 
-        Brush? highlightBrush = TryFindResource("HighlightBgBrush") as Brush;
-        if (_highlightedRows.Contains(proxy.RowIndex) && highlightBrush is not null)
+        if (_highlightedRows.TryGetValue(proxy.RowIndex, out string? rowHex))
         {
-            row.Background = highlightBrush;
+            Brush? rowBrush = HighlightBrushHelper.CreateHighlightBrush(rowHex, this);
+            if (rowBrush is not null)
+            {
+                row.Background = rowBrush;
+            }
         }
         else
         {
@@ -242,9 +260,13 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
             var col = dg_csv_virtual.Columns[i];
             if (col.GetCellContent(row)?.Parent is DataGridCell cell)
             {
-                if (_highlightedCells.Contains(new CsvCellCoord(proxy.RowIndex, col.DisplayIndex)) && highlightBrush is not null)
+                if (_highlightedCells.TryGetValue(new CsvCellCoord(proxy.RowIndex, col.DisplayIndex), out string? cellHex))
                 {
-                    cell.Background = highlightBrush;
+                    Brush? cellBrush = HighlightBrushHelper.CreateHighlightBrush(cellHex, this);
+                    if (cellBrush is not null)
+                    {
+                        cell.Background = cellBrush;
+                    }
                 }
                 else
                 {
@@ -279,18 +301,22 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
 
         if (coords.Count == 0) return;
 
-        bool allHighlighted = coords.All(c => _highlightedCells.Contains(c));
+        string selectedHex = HighlightBrushHelper.GetSelectedColorHex(cmb_csv_highlight_color);
+        bool allSameColor = coords.All(c =>
+            _highlightedCells.TryGetValue(c, out string? existing) &&
+            string.Equals(existing, selectedHex, StringComparison.OrdinalIgnoreCase));
+
         foreach (var coord in coords)
         {
-            if (allHighlighted) _highlightedCells.Remove(coord);
-            else _highlightedCells.Add(coord);
+            if (allSameColor) _highlightedCells.Remove(coord);
+            else _highlightedCells[coord] = selectedHex;
         }
 
         SaveHighlights();
         RefreshVisibleHighlights();
-        StatusChanged?.Invoke(this, allHighlighted
+        StatusChanged?.Invoke(this, allSameColor
             ? $"Removed highlight from {coords.Count} cell(s)"
-            : $"Highlighted {coords.Count} cell(s)");
+            : $"Highlighted {coords.Count} cell(s) ({PinnedFileHighlightPalette.GetDisplayName(selectedHex)})");
     }
 
     private void OnToggleHighlightRowsClick(object sender, RoutedEventArgs e)
@@ -305,18 +331,22 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
 
         if (rowIndices.Count == 0) return;
 
-        bool allHighlighted = rowIndices.All(r => _highlightedRows.Contains(r));
+        string selectedHex = HighlightBrushHelper.GetSelectedColorHex(cmb_csv_highlight_color);
+        bool allSameColor = rowIndices.All(r =>
+            _highlightedRows.TryGetValue(r, out string? existing) &&
+            string.Equals(existing, selectedHex, StringComparison.OrdinalIgnoreCase));
+
         foreach (int r in rowIndices)
         {
-            if (allHighlighted) _highlightedRows.Remove(r);
-            else _highlightedRows.Add(r);
+            if (allSameColor) _highlightedRows.Remove(r);
+            else _highlightedRows[r] = selectedHex;
         }
 
         SaveHighlights();
         RefreshVisibleHighlights();
-        StatusChanged?.Invoke(this, allHighlighted
+        StatusChanged?.Invoke(this, allSameColor
             ? $"Removed highlight from {rowIndices.Count} row(s)"
-            : $"Highlighted {rowIndices.Count} row(s)");
+            : $"Highlighted {rowIndices.Count} row(s) ({PinnedFileHighlightPalette.GetDisplayName(selectedHex)})");
     }
 
     private void OnClearHighlightsClick(object sender, RoutedEventArgs e)
@@ -333,8 +363,15 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
         if (_csvSource is null || _appData is null) return;
         _appData.SaveCsvHighlights(_csvSource.FilePath, new CsvHighlightData
         {
-            HighlightedRows = [.. _highlightedRows],
-            HighlightedCells = [.. _highlightedCells]
+            HighlightedRows = [.. _highlightedRows.Keys],
+            HighlightedCells = [.. _highlightedCells.Keys],
+            HighlightedRowColors = _highlightedRows
+                .Where(kvp => !string.IsNullOrWhiteSpace(kvp.Value))
+                .ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
+            HighlightedCellColors = _highlightedCells
+                .Where(kvp => !string.IsNullOrWhiteSpace(kvp.Value))
+                .Select(kvp => new CsvColoredCell(kvp.Key.RowIndex, kvp.Key.ColumnIndex, kvp.Value))
+                .ToList()
         });
     }
 

@@ -32,6 +32,22 @@
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
+                <ComboBox x:Name="cmb_md_highlight_color"
+                          Width="108"
+                          Margin="0,0,6,0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}"
+                          Tag="sc_combo"
+                          ToolTip="Select highlight color">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="12" Height="12" CornerRadius="3" Background="{Binding Hex}" Margin="0,0,6,0" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}"/>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
                 <Button x:Name="btn_md_highlight_section" Content="Highlight Section" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightSectionClick" ToolTip="Toggle highlight on active/clicked section (Ctrl+H)"/>
                 <Button x:Name="btn_md_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnClearHighlightsClick"/>
 

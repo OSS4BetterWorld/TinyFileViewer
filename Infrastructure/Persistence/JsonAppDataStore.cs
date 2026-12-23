@@ -367,7 +367,9 @@ public sealed class JsonAppDataStore : IAppDataStore
                 return new CsvHighlightData
                 {
                     HighlightedRows = [.. data.HighlightedRows],
-                    HighlightedCells = [.. data.HighlightedCells]
+                    HighlightedCells = [.. data.HighlightedCells],
+                    HighlightedRowColors = new Dictionary<int, string>(data.HighlightedRowColors ?? []),
+                    HighlightedCellColors = [.. data.HighlightedCellColors ?? []]
                 };
             }
             return new CsvHighlightData();
@@ -379,7 +381,10 @@ public sealed class JsonAppDataStore : IAppDataStore
         string normalized = NormalizePath(filePath);
         lock (_sync)
         {
-            if (data.HighlightedRows.Count == 0 && data.HighlightedCells.Count == 0)
+            if (data.HighlightedRows.Count == 0 &&
+                data.HighlightedCells.Count == 0 &&
+                data.HighlightedRowColors.Count == 0 &&
+                data.HighlightedCellColors.Count == 0)
             {
                 State.CsvHighlights.Remove(normalized);
             }
@@ -388,7 +393,9 @@ public sealed class JsonAppDataStore : IAppDataStore
                 State.CsvHighlights[normalized] = new CsvHighlightData
                 {
                     HighlightedRows = [.. data.HighlightedRows.Distinct().Order()],
-                    HighlightedCells = [.. data.HighlightedCells.Distinct()]
+                    HighlightedCells = [.. data.HighlightedCells.Distinct()],
+                    HighlightedRowColors = new Dictionary<int, string>(data.HighlightedRowColors),
+                    HighlightedCellColors = [.. data.HighlightedCellColors.Distinct()]
                 };
             }
         }
@@ -405,7 +412,9 @@ public sealed class JsonAppDataStore : IAppDataStore
                 return new MarkdownHighlightData
                 {
                     HighlightedLines = [.. data.HighlightedLines],
-                    HighlightedBlocks = [.. data.HighlightedBlocks]
+                    HighlightedBlocks = [.. data.HighlightedBlocks],
+                    HighlightedLineColors = new Dictionary<int, string>(data.HighlightedLineColors ?? []),
+                    HighlightedBlockColors = new Dictionary<int, string>(data.HighlightedBlockColors ?? [])
                 };
             }
             return new MarkdownHighlightData();
@@ -417,7 +426,10 @@ public sealed class JsonAppDataStore : IAppDataStore
         string normalized = NormalizePath(filePath);
         lock (_sync)
         {
-            if (data.HighlightedLines.Count == 0 && data.HighlightedBlocks.Count == 0)
+            if (data.HighlightedLines.Count == 0 &&
+                data.HighlightedBlocks.Count == 0 &&
+                data.HighlightedLineColors.Count == 0 &&
+                data.HighlightedBlockColors.Count == 0)
             {
                 State.MarkdownHighlights.Remove(normalized);
             }
@@ -426,7 +438,9 @@ public sealed class JsonAppDataStore : IAppDataStore
                 State.MarkdownHighlights[normalized] = new MarkdownHighlightData
                 {
                     HighlightedLines = [.. data.HighlightedLines.Distinct().Order()],
-                    HighlightedBlocks = [.. data.HighlightedBlocks.Distinct().Order()]
+                    HighlightedBlocks = [.. data.HighlightedBlocks.Distinct().Order()],
+                    HighlightedLineColors = new Dictionary<int, string>(data.HighlightedLineColors),
+                    HighlightedBlockColors = new Dictionary<int, string>(data.HighlightedBlockColors)
                 };
             }
         }

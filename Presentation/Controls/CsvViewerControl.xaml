@@ -24,6 +24,22 @@
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
+                <ComboBox x:Name="cmb_csv_highlight_color"
+                          Width="108"
+                          Margin="0,0,6,0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}"
+                          Tag="sc_combo"
+                          ToolTip="Select highlight color">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="12" Height="12" CornerRadius="3" Background="{Binding Hex}" Margin="0,0,6,0" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}"/>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
                 <Button x:Name="btn_csv_highlight_cell" Content="Highlight Cell(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightCellsClick" ToolTip="Toggle highlight on selected cells (Ctrl+H)"/>
                 <Button x:Name="btn_csv_highlight_row" Content="Highlight Row(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightRowsClick" ToolTip="Toggle highlight on selected rows"/>
                 <Button x:Name="btn_csv_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnClearHighlightsClick"/>

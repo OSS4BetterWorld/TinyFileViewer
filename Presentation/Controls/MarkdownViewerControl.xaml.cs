@@ -25,7 +25,7 @@ public partial class MarkdownViewerControl : UserControl, IEditableDocumentContr
     private bool _isEditMode;
     private readonly DispatcherTimer _livePreviewTimer;
 
-    private readonly HashSet<int> _highlightedBlocks = [];
+    private readonly Dictionary<int, string> _highlightedBlocks = [];
     private List<int> _highlightedLines = [];
     private Block? _lastInteractedBlock;
 
@@ -57,6 +57,7 @@ public partial class MarkdownViewerControl : UserControl, IEditableDocumentContr
     public MarkdownViewerControl()
     {
         InitializeComponent();
+        HighlightBrushHelper.PopulateColorSelector(cmb_md_highlight_color);
         _livePreviewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         _livePreviewTimer.Tick += (_, _) =>
         {
@@ -101,7 +102,14 @@ public partial class MarkdownViewerControl : UserControl, IEditableDocumentContr
         if (_appData is not null)
         {
             var saved = _appData.GetMarkdownHighlights(source.FilePath);
-            foreach (int b in saved.HighlightedBlocks) _highlightedBlocks.Add(b);
+            foreach (int b in saved.HighlightedBlocks)
+            {
+                _highlightedBlocks[b] = saved.HighlightedBlockColors.TryGetValue(b, out string? hex) ? hex : string.Empty;
+            }
+            foreach (var kvp in saved.HighlightedBlockColors)
+            {
+                _highlightedBlocks[kvp.Key] = kvp.Value;
+            }
             _highlightedLines = [.. saved.HighlightedLines];
         }
 
@@ -228,8 +236,11 @@ public partial class MarkdownViewerControl : UserControl, IEditableDocumentContr
         if (_source is null || _appData is null) return;
         _appData.SaveMarkdownHighlights(_source.FilePath, new MarkdownHighlightData
         {
-            HighlightedBlocks = [.. _highlightedBlocks],
-            HighlightedLines = [.. _highlightedLines]
+            HighlightedBlocks = [.. _highlightedBlocks.Keys],
+            HighlightedLines = [.. _highlightedLines],
+            HighlightedBlockColors = _highlightedBlocks
+                .Where(kvp => !string.IsNullOrWhiteSpace(kvp.Value))
+                .ToDictionary(kvp => kvp.Key, kvp => kvp.Value)
         });
     }
 
@@ -270,9 +281,17 @@ public partial class MarkdownViewerControl : UserControl, IEditableDocumentContr
 
     private void ApplyBlockHighlightVisual(Block wpfBlock, int blockIndex, bool isSpecial)
     {
-        if (_highlightedBlocks.Contains(blockIndex))
+        if (_highlightedBlocks.TryGetValue(blockIndex, out string? blockHex))
         {
-            wpfBlock.SetResourceReference(TextElement.BackgroundProperty, "HighlightBgBrush");
+            Brush? brush = HighlightBrushHelper.CreateHighlightBrush(blockHex, this);
+            if (brush is not null)
+            {
+                wpfBlock.Background = brush;
+            }
+            else
+            {
+                wpfBlock.SetResourceReference(TextElement.BackgroundProperty, "HighlightBgBrush");
+            }
         }
         else if (!isSpecial)
         {
@@ -589,15 +608,17 @@ public partial class MarkdownViewerControl : UserControl, IEditableDocumentContr
             return;
         }
 
-        if (_highlightedBlocks.Contains(info.BlockIndex))
+        string selectedHex = HighlightBrushHelper.GetSelectedColorHex(cmb_md_highlight_color);
+        if (_highlightedBlocks.TryGetValue(info.BlockIndex, out string? existing) &&
+            string.Equals(existing, selectedHex, StringComparison.OrdinalIgnoreCase))
         {
             _highlightedBlocks.Remove(info.BlockIndex);
             StatusChanged?.Invoke(this, "Removed section highlight");
         }
         else
         {
-            _highlightedBlocks.Add(info.BlockIndex);
-            StatusChanged?.Invoke(this, "Highlighted Markdown section");
+            _highlightedBlocks[info.BlockIndex] = selectedHex;
+            StatusChanged?.Invoke(this, $"Highlighted Markdown section ({Domain.PinnedFileHighlightPalette.GetDisplayName(selectedHex)})");
         }
 
         ApplyBlockHighlightVisual(target, info.BlockIndex, info.IsCodeOrQuote);

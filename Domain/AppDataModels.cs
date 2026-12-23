@@ -22,16 +22,22 @@ public sealed class Workspace
 
 public readonly record struct CsvCellCoord(int RowIndex, int ColumnIndex);
 
+public readonly record struct CsvColoredCell(int RowIndex, int ColumnIndex, string ColorHex);
+
 public sealed class CsvHighlightData
 {
     public List<int> HighlightedRows { get; set; } = [];
     public List<CsvCellCoord> HighlightedCells { get; set; } = [];
+    public Dictionary<int, string> HighlightedRowColors { get; set; } = [];
+    public List<CsvColoredCell> HighlightedCellColors { get; set; } = [];
 }
 
 public sealed class MarkdownHighlightData
 {
     public List<int> HighlightedLines { get; set; } = [];
     public List<int> HighlightedBlocks { get; set; } = [];
+    public Dictionary<int, string> HighlightedLineColors { get; set; } = [];
+    public Dictionary<int, string> HighlightedBlockColors { get; set; } = [];
 }
 
 public sealed class AppDataState

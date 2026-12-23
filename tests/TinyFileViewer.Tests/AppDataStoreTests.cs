@@ -191,7 +191,9 @@ public sealed class AppDataStoreTests : IDisposable
         var data = new CsvHighlightData
         {
             HighlightedRows = [2, 5],
-            HighlightedCells = [new CsvCellCoord(0, 1), new CsvCellCoord(3, 2)]
+            HighlightedCells = [new CsvCellCoord(0, 1), new CsvCellCoord(3, 2)],
+            HighlightedRowColors = new Dictionary<int, string> { [2] = "#F59E0B", [5] = "#10B981" },
+            HighlightedCellColors = [new CsvColoredCell(0, 1, "#3B82F6"), new CsvColoredCell(3, 2, "#EF4444")]
         };
 
         store.SaveCsvHighlights(csvPath, data);
@@ -203,6 +205,10 @@ public sealed class AppDataStoreTests : IDisposable
         Assert.Equal([2, 5], loaded.HighlightedRows);
         Assert.Contains(new CsvCellCoord(0, 1), loaded.HighlightedCells);
         Assert.Contains(new CsvCellCoord(3, 2), loaded.HighlightedCells);
+        Assert.Equal("#F59E0B", loaded.HighlightedRowColors[2]);
+        Assert.Equal("#10B981", loaded.HighlightedRowColors[5]);
+        Assert.Contains(new CsvColoredCell(0, 1, "#3B82F6"), loaded.HighlightedCellColors);
+        Assert.Contains(new CsvColoredCell(3, 2, "#EF4444"), loaded.HighlightedCellColors);
     }
 
     [Fact]
@@ -215,7 +221,8 @@ public sealed class AppDataStoreTests : IDisposable
         var data = new MarkdownHighlightData
         {
             HighlightedLines = [1, 10, 42],
-            HighlightedBlocks = [0, 3]
+            HighlightedBlocks = [0, 3],
+            HighlightedBlockColors = new Dictionary<int, string> { [0] = "#8B5CF6", [3] = "#06B6D4" }
         };
 
         store.SaveMarkdownHighlights(mdPath, data);
@@ -226,6 +233,8 @@ public sealed class AppDataStoreTests : IDisposable
         var loaded = reloaded.GetMarkdownHighlights(mdPath);
         Assert.Equal([1, 10, 42], loaded.HighlightedLines);
         Assert.Equal([0, 3], loaded.HighlightedBlocks);
+        Assert.Equal("#8B5CF6", loaded.HighlightedBlockColors[0]);
+        Assert.Equal("#06B6D4", loaded.HighlightedBlockColors[3]);
     }
 
     [Fact]
