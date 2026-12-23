@@ -119,3 +119,22 @@ public interface IAppDataStore
     MarkdownHighlightData GetMarkdownHighlights(string filePath);
     void SaveMarkdownHighlights(string filePath, MarkdownHighlightData data);
 }
+
+public interface IFileCompareService
+{
+    TextDiffResult ComputeTextDiff(
+        IReadOnlyList<string> leftLines,
+        IReadOnlyList<string> rightLines,
+        FileCompareOptions? options = null);
+
+    Task<TextDiffResult> CompareTextFilesAsync(
+        string leftPath,
+        string rightPath,
+        FileCompareOptions? options = null,
+        CancellationToken ct = default);
+
+    Task<BinaryCompareMetadata> CompareBinaryMetadataAsync(
+        string leftPath,
+        string rightPath,
+        CancellationToken ct = default);
+}

@@ -32,9 +32,12 @@ public partial class MainWindow : Window
         public string LastStatus { get; set; } = "Ready";
         public bool IsEditMode { get; set; }
         public bool HasUnsavedChanges { get; set; }
+        public bool IsCompare { get; init; }
+        public string? DisplayTitle { get; set; }
     }
 
     private readonly IFileTypeDetector _fileTypeDetector = new FileTypeDetector();
+    private readonly IFileCompareService _fileCompareService = new FileCompareService();
     private readonly ICsvParser _csvParser = new Rfc4180CsvParser();
     private readonly IXlsxWorkbookReader _xlsxReader = new XlsxWorkbookReader();
     private readonly IDocxDocumentReader _docxReader = new DocxDocumentReader();
@@ -113,6 +116,7 @@ public partial class MainWindow : Window
                 await OpenFileAsync(path);
             }
         };
+        ctrl_doc_center.CompareFilesRequested += (_, pair) => OpenCompareTab(pair.LeftPath, pair.RightPath);
         ctrl_doc_center.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
         ctrl_doc_center.PinnedFilesChanged += (_, _) => RenderTabStrip();
     }
@@ -145,6 +149,75 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnCompareFilesClick(object sender, RoutedEventArgs e)
+    {
+        string? left = !_showingHome && _activeTab is { IsCompare: false } ? _activeTab.FilePath : null;
+        string? right = null;
+        if (left is not null)
+        {
+            right = _tabs.FirstOrDefault(t => !t.IsCompare && !string.Equals(t.FilePath, left, StringComparison.OrdinalIgnoreCase))?.FilePath;
+        }
+        OpenCompareTab(left, right);
+    }
+
+    public void OpenCompareTab(string? leftPath = null, string? rightPath = null)
+    {
+        var available = _tabs
+            .Where(t => !t.IsCompare && !string.IsNullOrWhiteSpace(t.FilePath))
+            .Select(t => t.FilePath)
+            .Concat(_appDataStore.State.RecentDocuments.Select(r => r.FilePath))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var compareCtrl = new FileCompareControl();
+        compareCtrl.ClickToCopyEnabled = btn_click_to_copy.IsChecked == true;
+        compareCtrl.Initialize(_fileCompareService, _fileTypeDetector, _clipboardService, available, leftPath, rightPath);
+
+        string title = BuildCompareTitle(leftPath, rightPath);
+        var tab = new DocumentTab
+        {
+            FilePath = string.Empty,
+            Kind = FileKind.Unknown,
+            ViewerControl = compareCtrl,
+            IsCompare = true,
+            DisplayTitle = title,
+            LastStatus = leftPath is not null && rightPath is not null
+                ? $"Comparing {Path.GetFileName(leftPath)} vs {Path.GetFileName(rightPath)}"
+                : "Select two files to compare"
+        };
+
+        compareCtrl.StatusChanged += (_, msg) =>
+        {
+            tab.LastStatus = msg;
+            tab.DisplayTitle = BuildCompareTitle(compareCtrl.LeftPath, compareCtrl.RightPath);
+            if (!_showingHome && _activeTab == tab)
+            {
+                lbl_status_message.Text = msg;
+                lbl_file_path.Text = string.IsNullOrWhiteSpace(compareCtrl.LeftPath) && string.IsNullOrWhiteSpace(compareCtrl.RightPath)
+                    ? "Compare Mode"
+                    : $"{compareCtrl.LeftPath ?? "?"}  ⇄  {compareCtrl.RightPath ?? "?"}";
+                UpdateWindowTitleForTab(tab);
+            }
+            RenderTabStrip();
+        };
+
+        _tabs.Add(tab);
+        ActivateTab(tab);
+    }
+
+    private static string BuildCompareTitle(string? leftPath, string? rightPath)
+    {
+        if (!string.IsNullOrWhiteSpace(leftPath) && !string.IsNullOrWhiteSpace(rightPath))
+        {
+            return $"Compare: {Path.GetFileName(leftPath)} ↔ {Path.GetFileName(rightPath)}";
+        }
+        if (!string.IsNullOrWhiteSpace(leftPath))
+        {
+            return $"Compare: {Path.GetFileName(leftPath)} ↔ ...";
+        }
+        return "Compare Files";
+    }
+
     public async Task OpenFileAsync(string filePath)
     {
         if (!File.Exists(filePath))
@@ -154,7 +227,7 @@ public partial class MainWindow : Window
         }
 
         string fullPath = Path.GetFullPath(filePath);
-        var existing = _tabs.FirstOrDefault(t => string.Equals(t.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
+        var existing = _tabs.FirstOrDefault(t => !t.IsCompare && string.Equals(t.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
         {
             ActivateTab(existing);
@@ -319,9 +392,22 @@ public partial class MainWindow : Window
         grid_tab_content.Children.Add(tab.ViewerControl);
         grid_tab_content.Visibility = Visibility.Visible;
 
-        lbl_file_kind.Text = tab.Kind.ToString().ToUpperInvariant();
+        lbl_file_kind.Text = tab.IsCompare ? "COMPARE" : tab.Kind.ToString().ToUpperInvariant();
         badge_file_kind.Visibility = Visibility.Visible;
-        lbl_file_path.Text = tab.FilePath;
+        if (tab.IsCompare && tab.ViewerControl is FileCompareControl cmp)
+        {
+            cmp.UpdateAvailableFiles(_tabs
+                .Where(t => !t.IsCompare && !string.IsNullOrWhiteSpace(t.FilePath))
+                .Select(t => t.FilePath)
+                .Concat(_appDataStore.State.RecentDocuments.Select(r => r.FilePath)));
+            lbl_file_path.Text = string.IsNullOrWhiteSpace(cmp.LeftPath) && string.IsNullOrWhiteSpace(cmp.RightPath)
+                ? "Compare Mode"
+                : $"{cmp.LeftPath ?? "?"}  ⇄  {cmp.RightPath ?? "?"}";
+        }
+        else
+        {
+            lbl_file_path.Text = tab.FilePath;
+        }
         lbl_status_message.Text = tab.LastStatus;
         UpdateWindowTitleForTab(tab);
         SyncEditModeButton(tab);
@@ -331,6 +417,11 @@ public partial class MainWindow : Window
 
     private void UpdateWindowTitleForTab(DocumentTab tab)
     {
+        if (tab.IsCompare)
+        {
+            Title = $"Tiny File Viewer — {tab.DisplayTitle ?? "Compare Files"}";
+            return;
+        }
         string dirty = tab.HasUnsavedChanges ? "* " : string.Empty;
         Title = $"Tiny File Viewer — {dirty}{Path.GetFileName(tab.FilePath)}";
     }
@@ -535,15 +626,37 @@ public partial class MainWindow : Window
                 CornerRadius = new CornerRadius(5),
                 Margin = new Thickness(0, 0, 6, 0),
                 Padding = new Thickness(8, 3, 4, 3),
-                ToolTip = tab.FilePath
+                ToolTip = tab.IsCompare ? (tab.DisplayTitle ?? "Compare Files") : tab.FilePath
             };
             HighlightBrushHelper.ApplyRowHighlightBorder(pill, highlightColor, isActive);
+
+            if (!tab.IsCompare)
+            {
+                var tabMenu = new ContextMenu();
+                var compareWithItem = new MenuItem { Header = "Compare with..." };
+                compareWithItem.Click += (_, _) => OpenCompareTab(tab.FilePath, null);
+                tabMenu.Items.Add(compareWithItem);
+
+                if (_activeTab is { IsCompare: false } activeDoc && activeDoc != tab)
+                {
+                    var compareWithActiveItem = new MenuItem
+                    {
+                        Header = $"Compare with {Path.GetFileName(activeDoc.FilePath)}"
+                    };
+                    compareWithActiveItem.Click += (_, _) => OpenCompareTab(activeDoc.FilePath, tab.FilePath);
+                    tabMenu.Items.Add(compareWithActiveItem);
+                }
+
+                pill.ContextMenu = tabMenu;
+            }
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 
             var titleBtn = new Button
             {
-                Content = (tab.HasUnsavedChanges ? "● " : string.Empty) + Path.GetFileName(tab.FilePath),
+                Content = tab.IsCompare
+                    ? (tab.DisplayTitle ?? "Compare Files")
+                    : (tab.HasUnsavedChanges ? "● " : string.Empty) + Path.GetFileName(tab.FilePath),
                 Background = System.Windows.Media.Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Padding = new Thickness(2, 1, 2, 1),
@@ -553,40 +666,47 @@ public partial class MainWindow : Window
             titleBtn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
             titleBtn.Click += (_, _) => ActivateTab(tab);
 
-            string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-            var activeGroup = groupId is not null
-                ? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == groupId)
-                : null;
-            bool isPinned = activeGroup?.FilePaths.Any(p => string.Equals(p, tab.FilePath, StringComparison.OrdinalIgnoreCase)) == true;
+            row.Children.Add(titleBtn);
 
-            var pinBtn = new Button
+            if (!tab.IsCompare)
             {
-                Content = isPinned ? "Unpin" : "Pin",
-                Style = (Style)FindResource("sc_btn"),
-                Padding = new Thickness(5, 1, 5, 1),
-                FontSize = 10,
-                Margin = new Thickness(4, 0, 0, 0),
-                ToolTip = isPinned ? "Unpin from active Document Center group" : "Pin to active Document Center group"
-            };
-            pinBtn.Click += (_, _) =>
-            {
-                string? targetGroupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-                if (targetGroupId is null) return;
+                string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+                var activeGroup = groupId is not null
+                    ? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == groupId)
+                    : null;
+                bool isPinned = activeGroup?.FilePaths.Any(p => string.Equals(p, tab.FilePath, StringComparison.OrdinalIgnoreCase)) == true;
 
-                if (isPinned)
+                var pinBtn = new Button
                 {
-                    _appDataStore.UnpinFileFromGroup(targetGroupId, tab.FilePath);
-                    lbl_status_message.Text = $"Unpinned {Path.GetFileName(tab.FilePath)}";
-                }
-                else
+                    Content = isPinned ? "Unpin" : "Pin",
+                    Style = (Style)FindResource("sc_btn"),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    FontSize = 10,
+                    Margin = new Thickness(4, 0, 0, 0),
+                    ToolTip = isPinned ? "Unpin from active Document Center group" : "Pin to active Document Center group"
+                };
+                pinBtn.Click += (_, _) =>
                 {
-                    _appDataStore.PinFileToGroup(targetGroupId, tab.FilePath);
-                    lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
-                }
+                    string? targetGroupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+                    if (targetGroupId is null) return;
 
-                ctrl_doc_center.Refresh();
-                RenderTabStrip();
-            };
+                    if (isPinned)
+                    {
+                        _appDataStore.UnpinFileFromGroup(targetGroupId, tab.FilePath);
+                        lbl_status_message.Text = $"Unpinned {Path.GetFileName(tab.FilePath)}";
+                    }
+                    else
+                    {
+                        _appDataStore.PinFileToGroup(targetGroupId, tab.FilePath);
+                        lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
+                    }
+
+                    ctrl_doc_center.Refresh();
+                    RenderTabStrip();
+                };
+
+                row.Children.Add(pinBtn);
+            }
 
             var closeBtn = new Button
             {
@@ -602,8 +722,6 @@ public partial class MainWindow : Window
             closeBtn.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
             closeBtn.Click += async (_, _) => await CloseTabAsync(tab);
 
-            row.Children.Add(titleBtn);
-            row.Children.Add(pinBtn);
             row.Children.Add(closeBtn);
             pill.Child = row;
             sp_document_tabs.Children.Add(pill);
@@ -625,7 +743,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        foreach (var tab in _tabs)
+        foreach (var tab in _tabs.Where(t => !t.IsCompare))
         {
             _appDataStore.PinFileToGroup(groupId, tab.FilePath);
         }
@@ -664,8 +782,22 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (e.Key == Key.D && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        {
+            e.Handled = true;
+            OnCompareFilesClick(this, new RoutedEventArgs());
+            return;
+        }
+
         if (_showingHome)
         {
+            return;
+        }
+
+        if (_activeTab?.ViewerControl is FileCompareControl compareViewer && e.Key == Key.F7)
+        {
+            e.Handled = true;
+            compareViewer.NavigateDiff(!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
             return;
         }
 

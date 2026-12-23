@@ -166,6 +166,15 @@
                                         Padding="8,3"
                                         IsEnabled="False"
                                         Click="OnOpenSelectedPinnedClick"/>
+                                <Button x:Name="btn_dc_compare_selected"
+                                        Content="Compare (2)"
+                                        Style="{StaticResource sc_btn}"
+                                        Tag="sc_btn"
+                                        Padding="8,3"
+                                        Margin="6,0,0,0"
+                                        IsEnabled="False"
+                                        ToolTip="Compare two selected pinned files"
+                                        Click="OnCompareSelectedPinnedClick"/>
                                 <Button x:Name="btn_dc_color_selected"
                                         Content="Set Color"
                                         Style="{StaticResource sc_btn}"

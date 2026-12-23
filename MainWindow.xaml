@@ -29,6 +29,7 @@
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="btn_home" Content="Document Center" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnHomeClick" ToolTip="Show Document Center (Home)"/>
                     <Button x:Name="btn_open_file" Content="Open File..." Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnOpenFileClick" Margin="6,0,0,0"/>
+                    <Button x:Name="btn_compare_files" Content="Compare..." Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnCompareFilesClick" ToolTip="Compare two files (Ctrl+D)" Margin="6,0,0,0"/>
 
                     <Border x:Name="sep_workspace_picker" Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="10,0" VerticalAlignment="Center"/>
                     <controls:WorkspacePickerControl x:Name="ctrl_workspace_picker"/>

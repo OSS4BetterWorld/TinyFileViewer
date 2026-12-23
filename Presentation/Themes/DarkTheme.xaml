@@ -36,6 +36,15 @@
     <SolidColorBrush x:Key="SearchCurrentMatchBgBrush" Color="#FFF97316"/>
     <SolidColorBrush x:Key="SearchCurrentMatchFgBrush" Color="#0F172A"/>
 
+    <!-- File Compare Diff Brushes (Dark) -->
+    <SolidColorBrush x:Key="DiffAddedBgBrush" Color="#2622C55E"/>
+    <SolidColorBrush x:Key="DiffRemovedBgBrush" Color="#26EF4444"/>
+    <SolidColorBrush x:Key="DiffModifiedBgBrush" Color="#26F59E0B"/>
+    <SolidColorBrush x:Key="DiffPlaceholderBgBrush" Color="#141922"/>
+    <SolidColorBrush x:Key="DiffAddedFgBrush" Color="#4ADE80"/>
+    <SolidColorBrush x:Key="DiffRemovedFgBrush" Color="#F87171"/>
+    <SolidColorBrush x:Key="DiffModifiedFgBrush" Color="#FBBF24"/>
+
     <!-- Syntax Highlighting Brushes (Dark) -->
     <SolidColorBrush x:Key="SyntaxKeywordBrush" Color="#C586C0"/>
     <SolidColorBrush x:Key="SyntaxTypeBrush" Color="#4EC9B0"/>

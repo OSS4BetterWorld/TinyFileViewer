@@ -23,6 +23,7 @@ public partial class DocumentCenterControl : UserControl
 
     public event EventHandler<string>? OpenFileRequested;
     public event EventHandler<IReadOnlyList<string>>? OpenMultipleFilesRequested;
+    public event EventHandler<(string LeftPath, string RightPath)>? CompareFilesRequested;
     public event EventHandler<string>? StatusChanged;
     public event EventHandler? PinnedFilesChanged;
 
@@ -706,6 +707,7 @@ public partial class DocumentCenterControl : UserControl
 
         lbl_dc_selected_count.Text = $"{selectedCount} selected";
         btn_dc_open_selected.IsEnabled = hasSelection;
+        btn_dc_compare_selected.IsEnabled = selectedCount == 2;
         btn_dc_color_selected.IsEnabled = hasSelection;
         btn_dc_unpin_selected.IsEnabled = hasSelection;
         btn_dc_clear_selection.IsEnabled = hasSelection;
@@ -758,6 +760,13 @@ public partial class DocumentCenterControl : UserControl
         if (selected.Count == 0) return;
         OpenMultipleFilesRequested?.Invoke(this, selected);
         StatusChanged?.Invoke(this, $"Opened {selected.Count} selected file(s)");
+    }
+
+    private void OnCompareSelectedPinnedClick(object sender, RoutedEventArgs e)
+    {
+        var selected = GetOrderedSelectedPinnedPaths();
+        if (selected.Count != 2) return;
+        CompareFilesRequested?.Invoke(this, (selected[0], selected[1]));
     }
 
     private void OnSetColorSelectedPinnedClick(object sender, RoutedEventArgs e)
