@@ -60,6 +60,38 @@ public class CsvViewerTests : IDisposable
         Assert.Equal(expected, selectedCsv);
     }
 
+    [Fact]
+    public async Task VirtualizedCsvSource_PreservesMultilineQuotedCellsAndHeaders()
+    {
+        string path = Path.Combine(_tempDir, "multiline.csv");
+        string content = string.Join("\n",
+            "Id,\"Full",
+            "Name\",Notes",
+            "1,Alice,\"Line 1",
+            "",
+            "Line 3\"",
+            "2,\"Bob \"\"Jr.\"\"\",\"First",
+            "Second\"",
+            "3,Charlie,Single");
+        await File.WriteAllTextAsync(path, content, Encoding.UTF8);
+
+        var parser = new Rfc4180CsvParser();
+        var textSource = await PagedTextFileSource.OpenAsync(path);
+        using var csv = new VirtualizedCsvSource(textSource, parser);
+
+        Assert.Equal(["Id", "Full\nName", "Notes"], csv.Headers);
+        Assert.Equal(3, csv.DataRowCount);
+
+        Assert.Equal(["1", "Alice", "Line 1\n\nLine 3"], csv.GetRow(0));
+        Assert.Equal(["2", "Bob \"Jr.\"", "First\nSecond"], csv.GetRow(1));
+        Assert.Equal(["3", "Charlie", "Single"], csv.GetRow(2));
+
+        var virtualRows = new VirtualizingCsvRowList(csv);
+        Assert.Equal(3, virtualRows.Count);
+        Assert.Equal("Line 1\n\nLine 3", virtualRows[0][2]);
+        Assert.Equal("First\nSecond", virtualRows[1][2]);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempDir))
