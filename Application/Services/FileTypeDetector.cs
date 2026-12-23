@@ -20,6 +20,11 @@ public sealed class FileTypeDetector : IFileTypeDetector
         [".xlsx"] = FileKind.Xlsx,
         [".docx"] = FileKind.Docx,
         [".pdf"] = FileKind.Pdf,
+        [".db"] = FileKind.Sqlite,
+        [".sqlite"] = FileKind.Sqlite,
+        [".sqlite3"] = FileKind.Sqlite,
+        [".db3"] = FileKind.Sqlite,
+        [".s3db"] = FileKind.Sqlite,
 
         [".png"] = FileKind.Image,
         [".jpg"] = FileKind.Image,

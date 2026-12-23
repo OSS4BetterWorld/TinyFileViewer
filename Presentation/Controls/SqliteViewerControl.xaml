@@ -1,0 +1,270 @@
+<UserControl x:Class="TinyFileViewer.Presentation.Controls.SqliteViewerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="ctrl_sqlite_viewer"
+             Tag="sc_sqlite_viewer">
+    <Grid Background="{DynamicResource BgPrimaryBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Top Toolbar -->
+        <Border x:Name="tb_sqlite_bar" Grid.Row="0" Style="{StaticResource sc_toolbar}" Tag="sc_toolbar">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="Filter:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBox x:Name="txt_sqlite_filter"
+                         Width="170"
+                         Style="{StaticResource sc_input}"
+                         Tag="sc_input"
+                         ToolTip="Filter rows across all columns in selected table"
+                         TextChanged="OnFilterTextChanged"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+
+                <Button x:Name="btn_sqlite_prev" Content="◀ Prev" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnPrevPageClick" ToolTip="Previous page"/>
+                <TextBlock x:Name="lbl_sqlite_page" Text="Page 1 / 1" VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5"/>
+                <Button x:Name="btn_sqlite_next" Content="Next ▶" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnNextPageClick" ToolTip="Next page"/>
+
+                <TextBlock Text="Rows/page:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="10,0,6,0"/>
+                <ComboBox x:Name="cmb_sqlite_page_size"
+                          Width="76"
+                          Style="{StaticResource sc_combo}"
+                          Tag="sc_combo"
+                          SelectionChanged="OnPageSizeChanged">
+                    <ComboBoxItem Content="100"/>
+                    <ComboBoxItem Content="500" IsSelected="True"/>
+                    <ComboBoxItem Content="1000"/>
+                </ComboBox>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+
+                <ToggleButton x:Name="btn_sqlite_sql_toggle"
+                              Content="SQL Query"
+                              Style="{StaticResource sc_toggle_btn}"
+                              Tag="sc_toggle_btn"
+                              Click="OnToggleSqlClick"
+                              ToolTip="Show/hide read-only SQL query editor"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+
+                <Button x:Name="btn_sqlite_zoom_out" Content="−" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomOutClick" ToolTip="Zoom Out"/>
+                <TextBlock x:Name="lbl_sqlite_zoom" Text="100%" VerticalAlignment="Center" Margin="6,0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" MinWidth="36" TextAlignment="Center"/>
+                <Button x:Name="btn_sqlite_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick" ToolTip="Zoom In"/>
+                <Button x:Name="btn_sqlite_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnZoomResetClick" ToolTip="Reset Zoom"/>
+
+                <Border Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="8,0,0,0">
+                    <TextBlock x:Name="lbl_sqlite_info" Text="0 tables" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                </Border>
+            </WrapPanel>
+        </Border>
+
+        <!-- Main Content Area -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="250" MinWidth="170"/>
+                <ColumnDefinition Width="4"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar: Tables/Views & Schema -->
+            <Border x:Name="pnl_sqlite_sidebar"
+                    Grid.Column="0"
+                    Background="{DynamicResource BgSecondaryBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="4"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="200" MinHeight="90"/>
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0"
+                               Text="TABLES &amp; VIEWS"
+                               Style="{StaticResource sc_section_header}"
+                               Tag="sc_section_header"
+                               Margin="10,8,10,4"/>
+
+                    <ListBox x:Name="lst_sqlite_objects"
+                             Grid.Row="1"
+                             Style="{StaticResource sc_list_virtual}"
+                             Tag="sc_list_virtual"
+                             BorderThickness="0"
+                             Background="Transparent"
+                             SelectionChanged="OnObjectSelectionChanged">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="4,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0"
+                                            Background="{DynamicResource BgElevatedBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="3"
+                                            Padding="4,1"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding KindBadge}"
+                                                   FontSize="9.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentBrush}"/>
+                                    </Border>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding Name}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Column="2"
+                                               Text="{Binding RowCountLabel}"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               FontSize="11"
+                                               Margin="6,0,0,0"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <GridSplitter Grid.Row="2"
+                                  Height="4"
+                                  HorizontalAlignment="Stretch"
+                                  Background="{DynamicResource BorderSubtleBrush}"/>
+
+                    <TextBlock Grid.Row="3"
+                               x:Name="lbl_sqlite_schema_header"
+                               Text="COLUMNS"
+                               Style="{StaticResource sc_section_header}"
+                               Tag="sc_section_header"
+                               Margin="10,6,10,4"/>
+
+                    <ListBox x:Name="lst_sqlite_schema"
+                             Grid.Row="4"
+                             Style="{StaticResource sc_list_virtual}"
+                             Tag="sc_list_virtual"
+                             BorderThickness="0"
+                             Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="4,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding Name}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding DetailTooltip}"/>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding TypeBadge}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               FontSize="10.5"
+                                               Margin="6,0,0,0"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <GridSplitter Grid.Column="1"
+                          Width="4"
+                          HorizontalAlignment="Stretch"
+                          Background="{DynamicResource BorderSubtleBrush}"/>
+
+            <!-- Right Content: Optional SQL Editor + DataGrid -->
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Collapsible Read-Only SQL Query Panel -->
+                <Border x:Name="pnl_sqlite_sql"
+                        Grid.Row="0"
+                        Visibility="Collapsed"
+                        Background="{DynamicResource BgSecondaryBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="0,0,0,1"
+                        Padding="10,8">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBox x:Name="txt_sqlite_sql"
+                                 Grid.Row="0"
+                                 Style="{StaticResource sc_text_editor}"
+                                 Tag="sc_text_editor"
+                                 FontFamily="Consolas"
+                                 FontSize="12.5"
+                                 MinHeight="56"
+                                 MaxHeight="140"
+                                 AcceptsReturn="True"
+                                 VerticalScrollBarVisibility="Auto"
+                                 PreviewKeyDown="OnSqlBoxPreviewKeyDown"
+                                 Text="SELECT * FROM sqlite_master LIMIT 100;"/>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button x:Name="btn_sqlite_run_sql"
+                                    Content="Run Read-Only SQL (F5)"
+                                    Style="{StaticResource sc_btn_primary}"
+                                    Tag="sc_btn_primary"
+                                    Click="OnRunSqlClick"/>
+                            <Button x:Name="btn_sqlite_reset_table"
+                                    Content="Back to Selected Table"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Margin="6,0,0,0"
+                                    Click="OnResetToTableClick"/>
+                            <TextBlock x:Name="lbl_sqlite_sql_status"
+                                       VerticalAlignment="Center"
+                                       Margin="10,0,0,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       FontSize="11.5"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Virtualized DataGrid -->
+                <DataGrid x:Name="dg_sqlite_grid"
+                          Grid.Row="1"
+                          Style="{StaticResource sc_datagrid_virtual}"
+                          Tag="sc_datagrid_virtual"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
+                          CanUserReorderColumns="False"
+                          CanUserSortColumns="True"
+                          EnableRowVirtualization="True"
+                          EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          SelectionUnit="CellOrRowHeader"
+                          SelectionMode="Extended"
+                          ClipboardCopyMode="IncludeHeader"
+                          GridLinesVisibility="All"
+                          HeadersVisibility="All"
+                          RowHeaderWidth="52"
+                          LoadingRow="OnLoadingRow"
+                          PreviewMouseWheel="OnGridPreviewMouseWheel"
+                          SelectedCellsChanged="OnGridSelectedCellsChanged">
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Copy Cell" Click="OnCopyCellClick"/>
+                            <MenuItem Header="Copy Row" Click="OnCopyRowClick"/>
+                            <MenuItem Header="Copy Selected Cells (TSV)" Click="OnCopySelectionClick"/>
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
+                </DataGrid>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

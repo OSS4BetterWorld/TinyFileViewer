@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private readonly ICsvParser _csvParser = new Rfc4180CsvParser();
     private readonly IXlsxWorkbookReader _xlsxReader = new XlsxWorkbookReader();
     private readonly IDocxDocumentReader _docxReader = new DocxDocumentReader();
+    private readonly ISqliteDatabaseReader _sqliteReader = new SqliteDatabaseReader();
     private readonly IMarkdownParser _markdownParser = new SimpleMarkdownParser();
     private readonly ISyntaxHighlighter _syntaxHighlighter = new CodeSyntaxHighlighter();
     private readonly ITextDocumentService _textDocumentService = new TextDocumentService();
@@ -127,12 +128,13 @@ public partial class MainWindow : Window
         {
             Title = "Open File(s)",
             Multiselect = true,
-            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.xlsx;*.docx;*.pdf;*.html;*.htm;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
+            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.xlsx;*.docx;*.pdf;*.db;*.sqlite;*.sqlite3;*.db3;*.s3db;*.html;*.htm;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
                      "Documents (*.docx;*.pdf;*.html;*.htm;*.md;*.markdown)|*.docx;*.pdf;*.html;*.htm;*.md;*.markdown|" +
                      "Code Files (*.cs;*.py;*.js;*.ts;*.json;*.xml;*.css;*.sql;*.go;*.rs;*.cpp;*.java)|*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.json;*.xml;*.xaml;*.css;*.scss;*.sql;*.ps1;*.sh;*.yaml;*.yml;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt|" +
                      "Markdown (*.md;*.markdown)|*.md;*.markdown|" +
                      "CSV / TSV (*.csv;*.tsv)|*.csv;*.tsv|" +
                      "Excel Workbook (*.xlsx)|*.xlsx|" +
+                     "SQLite Database (*.db;*.sqlite;*.sqlite3;*.db3;*.s3db)|*.db;*.sqlite;*.sqlite3;*.db3;*.s3db|" +
                      "Word Document (*.docx)|*.docx|" +
                      "PDF Document (*.pdf)|*.pdf|" +
                      "HTML Document (*.html;*.htm)|*.html;*.htm|" +
@@ -278,6 +280,13 @@ public partial class MainWindow : Window
                     var docxViewer = new DocxViewerControl();
                     docxViewer.LoadDocument(docx, _clipboardService);
                     viewerControl = docxViewer;
+                    break;
+                }
+                case FileKind.Sqlite:
+                {
+                    var sqliteViewer = new SqliteViewerControl();
+                    await sqliteViewer.LoadDatabaseAsync(fullPath, _sqliteReader, _clipboardService);
+                    viewerControl = sqliteViewer;
                     break;
                 }
                 case FileKind.Html:
