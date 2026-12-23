@@ -97,6 +97,13 @@
                                     Margin="6,0,0,0"
                                     ToolTip="Rename active pinned group (or double-click a group tab)"
                                     Click="OnRenameGroupClick"/>
+                            <Button x:Name="btn_dc_share_group"
+                                    Content="Share"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Share active pinned group to another workspace"
+                                    Click="OnShareGroupClick"/>
                             <Button x:Name="btn_dc_delete_group"
                                     Content="Delete Group"
                                     Style="{StaticResource sc_btn}"

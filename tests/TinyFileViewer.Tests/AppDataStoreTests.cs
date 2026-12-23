@@ -373,4 +373,65 @@ public sealed class AppDataStoreTests : IDisposable
         Assert.Equal([4], loadedDetails.HighlightedRows);
         Assert.Equal("#3B82F6", loadedDetails.HighlightedRowColors[4]);
     }
+
+    [Fact]
+    public void SharePinnedGroup_CopiesFilesAndHighlightsIndependentlyToTargetWorkspace()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var sourceWs = store.GetActiveWorkspace();
+        var targetWs = store.CreateWorkspace("Project Beta");
+        var sourceGroup = store.CreatePinnedGroup(sourceWs.Id, "Specs");
+
+        string docA = Path.Combine(_tempDir, "spec-a.md");
+        string docB = Path.Combine(_tempDir, "spec-b.csv");
+        store.PinFileToGroup(sourceWs.Id, sourceGroup.Id, docA);
+        store.PinFileToGroup(sourceWs.Id, sourceGroup.Id, docB);
+        store.SetPinnedFileHighlightColor(sourceWs.Id, sourceGroup.Id, docA, "#F59E0B");
+
+        var shared = store.SharePinnedGroup(sourceWs.Id, sourceGroup.Id, targetWs.Id);
+        Assert.NotNull(shared);
+        Assert.NotEqual(sourceGroup.Id, shared.Id);
+        Assert.Equal("Specs", shared.Name);
+        Assert.Equal(2, shared.FilePaths.Count);
+        Assert.Equal("#F59E0B", shared.FileHighlightColors[Path.GetFullPath(docA)]);
+
+        // Mutating the shared group in target workspace does not affect the source group
+        store.UnpinFileFromGroup(targetWs.Id, shared.Id, docA);
+        store.RenamePinnedGroup(targetWs.Id, shared.Id, "Beta Specs");
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+
+        var reloadedSourceGroup = reloaded.State.Workspaces
+            .First(w => w.Id == sourceWs.Id)
+            .PinnedGroups
+            .First(g => g.Id == sourceGroup.Id);
+        Assert.Equal("Specs", reloadedSourceGroup.Name);
+        Assert.Equal(2, reloadedSourceGroup.FilePaths.Count);
+        Assert.Equal("#F59E0B", reloaded.GetPinnedFileHighlightColor(sourceWs.Id, sourceGroup.Id, docA));
+
+        var reloadedTargetGroup = reloaded.State.Workspaces
+            .First(w => w.Id == targetWs.Id)
+            .PinnedGroups
+            .First(g => g.Id == shared.Id);
+        Assert.Equal("Beta Specs", reloadedTargetGroup.Name);
+        Assert.Single(reloadedTargetGroup.FilePaths);
+        Assert.Equal(Path.GetFullPath(docB), reloadedTargetGroup.FilePaths[0]);
+    }
+
+    [Fact]
+    public void SharePinnedGroup_SameWorkspaceOrMissingIds_ReturnsNull()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var ws = store.GetActiveWorkspace();
+        var group = ws.PinnedGroups[0];
+
+        Assert.Null(store.SharePinnedGroup(ws.Id, group.Id, ws.Id));
+        Assert.Null(store.SharePinnedGroup(ws.Id, "missing-group", "missing-ws"));
+        Assert.Null(store.SharePinnedGroup("missing-ws", group.Id, ws.Id));
+    }
 }

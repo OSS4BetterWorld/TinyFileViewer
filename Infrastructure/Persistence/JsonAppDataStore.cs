@@ -266,6 +266,40 @@ public sealed class JsonAppDataStore : IAppDataStore
         if (updated) Save();
     }
 
+    public PinnedDocumentGroup? SharePinnedGroup(string sourceWorkspaceId, string groupId, string targetWorkspaceId)
+    {
+        if (string.IsNullOrWhiteSpace(sourceWorkspaceId) ||
+            string.IsNullOrWhiteSpace(groupId) ||
+            string.IsNullOrWhiteSpace(targetWorkspaceId) ||
+            string.Equals(sourceWorkspaceId, targetWorkspaceId, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        PinnedDocumentGroup? sharedGroup = null;
+        lock (_sync)
+        {
+            var sourceWs = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, sourceWorkspaceId, StringComparison.Ordinal));
+            var targetWs = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, targetWorkspaceId, StringComparison.Ordinal));
+            var sourceGroup = sourceWs?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            if (sourceWs is null || targetWs is null || sourceGroup is null)
+            {
+                return null;
+            }
+
+            sharedGroup = new PinnedDocumentGroup
+            {
+                Name = sourceGroup.Name,
+                FilePaths = [.. sourceGroup.FilePaths],
+                FileHighlightColors = new Dictionary<string, string>(sourceGroup.FileHighlightColors, StringComparer.OrdinalIgnoreCase)
+            };
+            targetWs.PinnedGroups.Add(sharedGroup);
+        }
+
+        Save();
+        return sharedGroup;
+    }
+
     public void PinFileToGroup(string groupId, string filePath)
         => PinFileToGroup(GetActiveWorkspace().Id, groupId, filePath);
 

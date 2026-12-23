@@ -18,6 +18,7 @@ public partial class DocumentCenterControl : UserControl
     private string? _renamingGroupId;
     private bool _isHandlingRenameCommit;
     private Popup? _activeColorPickerPopup;
+    private Popup? _activeShareGroupPopup;
     private readonly HashSet<string> _selectedPinnedPaths = new(StringComparer.OrdinalIgnoreCase);
     private List<string> _visiblePinnedPaths = [];
 
@@ -46,6 +47,7 @@ public partial class DocumentCenterControl : UserControl
     {
         if (_appData is null) return;
         CloseColorPickerPopup();
+        CloseShareGroupPopup();
         _renamingGroupId = null;
         _selectedPinnedPaths.Clear();
         _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
@@ -264,16 +266,43 @@ public partial class DocumentCenterControl : UserControl
             var menu = new ContextMenu();
             var renameItem = new MenuItem { Header = "Rename Group" };
             renameItem.Click += (_, _) => BeginRenameGroup(id);
+
+            var shareItem = new MenuItem { Header = "Share to Workspace" };
+            var activeWorkspaceId = _appData.GetActiveWorkspace().Id;
+            var otherWorkspaces = _appData.State.Workspaces
+                .Where(w => !string.Equals(w.Id, activeWorkspaceId, StringComparison.Ordinal))
+                .ToList();
+            if (otherWorkspaces.Count == 0)
+            {
+                shareItem.IsEnabled = false;
+            }
+            else
+            {
+                foreach (var targetWs in otherWorkspaces)
+                {
+                    string targetWsId = targetWs.Id;
+                    var targetItem = new MenuItem { Header = targetWs.Name };
+                    targetItem.Click += (_, _) => ShareGroupToWorkspaces(id, [targetWsId]);
+                    shareItem.Items.Add(targetItem);
+                }
+            }
+
             var deleteItem = new MenuItem { Header = "Delete Group", IsEnabled = canDelete };
             deleteItem.Click += (_, _) => DeleteGroupById(id);
             menu.Items.Add(renameItem);
+            menu.Items.Add(shareItem);
             menu.Items.Add(deleteItem);
             btn.ContextMenu = menu;
 
             sp_group_tabs.Children.Add(btn);
         }
 
+        bool hasOtherWorkspaces = _appData.State.Workspaces.Count > 1;
         btn_dc_rename_group.IsEnabled = _activeGroupId is not null && groups.Count > 0;
+        btn_dc_share_group.IsEnabled = _activeGroupId is not null && groups.Count > 0 && hasOtherWorkspaces;
+        btn_dc_share_group.ToolTip = hasOtherWorkspaces
+            ? "Share active pinned group to another workspace"
+            : "Create another workspace to share this group";
         btn_dc_delete_group.IsEnabled = canDelete;
     }
 
@@ -836,6 +865,179 @@ public partial class DocumentCenterControl : UserControl
     private void OnRenameGroupClick(object sender, RoutedEventArgs e)
     {
         BeginRenameGroup(_activeGroupId);
+    }
+
+    private void OnShareGroupClick(object sender, RoutedEventArgs e)
+    {
+        ShowShareGroupPopup(btn_dc_share_group, _activeGroupId);
+    }
+
+    private void ShowShareGroupPopup(FrameworkElement anchor, string? groupId)
+    {
+        CloseColorPickerPopup();
+        CloseShareGroupPopup();
+        if (_appData is null || string.IsNullOrEmpty(groupId)) return;
+
+        var activeWorkspace = _appData.GetActiveWorkspace();
+        var group = activeWorkspace.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+        if (group is null) return;
+
+        var otherWorkspaces = _appData.State.Workspaces
+            .Where(w => !string.Equals(w.Id, activeWorkspace.Id, StringComparison.Ordinal))
+            .ToList();
+        if (otherWorkspaces.Count == 0)
+        {
+            StatusChanged?.Invoke(this, "Create another workspace before sharing a pinned group.");
+            return;
+        }
+
+        var container = new Border
+        {
+            CornerRadius = new CornerRadius(8),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(10),
+            MinWidth = 220
+        };
+        container.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
+        container.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+
+        var root = new StackPanel();
+        var title = new TextBlock
+        {
+            Text = $"Share '{group.Name}' to:",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        root.Children.Add(title);
+
+        var checkBoxes = new List<(CheckBox Box, string WorkspaceId)>();
+        var btnShare = new Button
+        {
+            Name = "btn_share_group_confirm",
+            Content = "Share",
+            Style = (Style)FindResource("sc_btn_primary"),
+            Tag = "sc_btn_primary",
+            Padding = new Thickness(10, 4, 10, 4),
+            IsEnabled = otherWorkspaces.Count == 1
+        };
+
+        void SyncShareButtonState()
+        {
+            btnShare.IsEnabled = checkBoxes.Any(c => c.Box.IsChecked == true);
+        }
+
+        foreach (var targetWs in otherWorkspaces)
+        {
+            var cb = new CheckBox
+            {
+                Content = targetWs.Name,
+                Tag = "sc_checkbox",
+                IsChecked = otherWorkspaces.Count == 1,
+                Margin = new Thickness(0, 3, 0, 3)
+            };
+            cb.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+            cb.Checked += (_, _) => SyncShareButtonState();
+            cb.Unchecked += (_, _) => SyncShareButtonState();
+            checkBoxes.Add((cb, targetWs.Id));
+            root.Children.Add(cb);
+        }
+
+        var actions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 8, 0, 0)
+        };
+
+        var btnCancel = new Button
+        {
+            Name = "btn_share_group_cancel",
+            Content = "Cancel",
+            Style = (Style)FindResource("sc_btn"),
+            Tag = "sc_btn",
+            Padding = new Thickness(8, 4, 8, 4),
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        btnCancel.Click += (_, _) => CloseShareGroupPopup();
+
+        btnShare.Click += (_, _) =>
+        {
+            var selectedIds = checkBoxes
+                .Where(c => c.Box.IsChecked == true)
+                .Select(c => c.WorkspaceId)
+                .ToList();
+            CloseShareGroupPopup();
+            ShareGroupToWorkspaces(group.Id, selectedIds);
+        };
+
+        actions.Children.Add(btnCancel);
+        actions.Children.Add(btnShare);
+        root.Children.Add(actions);
+
+        container.Child = root;
+
+        var popup = new Popup
+        {
+            PlacementTarget = anchor,
+            Placement = PlacementMode.Bottom,
+            VerticalOffset = 4,
+            StaysOpen = false,
+            AllowsTransparency = true,
+            PopupAnimation = PopupAnimation.Fade,
+            Child = container
+        };
+        popup.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_activeShareGroupPopup, popup))
+            {
+                _activeShareGroupPopup = null;
+            }
+        };
+
+        _activeShareGroupPopup = popup;
+        popup.IsOpen = true;
+    }
+
+    private void CloseShareGroupPopup()
+    {
+        if (_activeShareGroupPopup is not null)
+        {
+            _activeShareGroupPopup.IsOpen = false;
+            _activeShareGroupPopup = null;
+        }
+    }
+
+    private void ShareGroupToWorkspaces(string groupId, IReadOnlyList<string> targetWorkspaceIds)
+    {
+        if (_appData is null || targetWorkspaceIds.Count == 0) return;
+
+        var activeWorkspace = _appData.GetActiveWorkspace();
+        var sourceGroup = activeWorkspace.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+        if (sourceGroup is null) return;
+
+        int sharedCount = 0;
+        string? lastTargetName = null;
+        foreach (string targetId in targetWorkspaceIds)
+        {
+            var shared = _appData.SharePinnedGroup(activeWorkspace.Id, groupId, targetId);
+            if (shared is not null)
+            {
+                sharedCount++;
+                lastTargetName = _appData.State.Workspaces
+                    .FirstOrDefault(w => string.Equals(w.Id, targetId, StringComparison.Ordinal))?.Name;
+            }
+        }
+
+        if (sharedCount == 1 && !string.IsNullOrWhiteSpace(lastTargetName))
+        {
+            StatusChanged?.Invoke(this, $"Shared group '{sourceGroup.Name}' to '{lastTargetName}'");
+        }
+        else if (sharedCount > 1)
+        {
+            StatusChanged?.Invoke(this, $"Shared group '{sourceGroup.Name}' to {sharedCount} workspaces");
+        }
     }
 
     private void BeginRenameGroup(string? groupId)
