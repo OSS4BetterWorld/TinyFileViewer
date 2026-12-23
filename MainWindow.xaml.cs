@@ -81,6 +81,10 @@ public partial class MainWindow : Window
             foreach (var tab in _tabs)
             {
                 tab.Source?.Dispose();
+        if (tab.ViewerControl is IDisposable disposableViewer && !ReferenceEquals(disposableViewer, tab.Source))
+        {
+            disposableViewer.Dispose();
+        }
             }
             _tabs.Clear();
             _imageCache.Clear();
@@ -128,8 +132,8 @@ public partial class MainWindow : Window
         {
             Title = "Open File(s)",
             Multiselect = true,
-            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.xlsx;*.docx;*.pdf;*.db;*.sqlite;*.sqlite3;*.db3;*.s3db;*.html;*.htm;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
-                     "Documents (*.docx;*.pdf;*.html;*.htm;*.md;*.markdown)|*.docx;*.pdf;*.html;*.htm;*.md;*.markdown|" +
+            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.xlsx;*.docx;*.pdf;*.db;*.sqlite;*.sqlite3;*.db3;*.s3db;*.html;*.htm;*.xhtml;*.shtml;*.svg;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
+                     "Documents (*.docx;*.pdf;*.html;*.htm;*.xhtml;*.shtml;*.svg;*.md;*.markdown)|*.docx;*.pdf;*.html;*.htm;*.xhtml;*.shtml;*.svg;*.md;*.markdown|" +
                      "Code Files (*.cs;*.py;*.js;*.ts;*.json;*.xml;*.css;*.sql;*.go;*.rs;*.cpp;*.java)|*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.json;*.xml;*.xaml;*.css;*.scss;*.sql;*.ps1;*.sh;*.yaml;*.yml;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt|" +
                      "Markdown (*.md;*.markdown)|*.md;*.markdown|" +
                      "CSV / TSV (*.csv;*.tsv)|*.csv;*.tsv|" +
@@ -137,7 +141,7 @@ public partial class MainWindow : Window
                      "SQLite Database (*.db;*.sqlite;*.sqlite3;*.db3;*.s3db)|*.db;*.sqlite;*.sqlite3;*.db3;*.s3db|" +
                      "Word Document (*.docx)|*.docx|" +
                      "PDF Document (*.pdf)|*.pdf|" +
-                     "HTML Document (*.html;*.htm)|*.html;*.htm|" +
+                     "HTML Document (*.html;*.htm;*.xhtml;*.shtml;*.svg)|*.html;*.htm;*.xhtml;*.shtml;*.svg|" +
                      "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff|" +
                      "All Files (*.*)|*.*"
         };
@@ -291,9 +295,10 @@ public partial class MainWindow : Window
                 }
                 case FileKind.Html:
                 {
+                    var textSource = await PagedTextFileSource.OpenAsync(fullPath);
+                    source = textSource;
                     var htmlViewer = new HtmlViewerControl();
-                    await htmlViewer.LoadFileAsync(fullPath);
-                    source = htmlViewer;
+                    await htmlViewer.LoadSourceAsync(textSource, _clipboardService, _syntaxHighlighter, _textDocumentService);
                     viewerControl = htmlViewer;
                     break;
                 }
@@ -467,6 +472,13 @@ public partial class MainWindow : Window
             tab.Source = newSource;
             await mdViewer.RefreshViewSourceAsync(newSource);
         }
+        else if (tab.ViewerControl is HtmlViewerControl htmlViewer)
+        {
+            var newSource = await PagedTextFileSource.OpenAsync(fullSaved);
+            tab.Source?.Dispose();
+            tab.Source = newSource;
+            await htmlViewer.RefreshViewSourceAsync(newSource);
+        }
         else if (tab.ViewerControl is CsvViewerControl csvViewer)
         {
             var newTextSource = await PagedTextFileSource.OpenAsync(fullSaved);
@@ -561,6 +573,10 @@ public partial class MainWindow : Window
             grid_tab_content.Children.Clear();
         }
         tab.Source?.Dispose();
+        if (tab.ViewerControl is IDisposable disposableViewer && !ReferenceEquals(disposableViewer, tab.Source))
+        {
+            disposableViewer.Dispose();
+        }
 
         if (_tabs.Count == 0)
         {
@@ -603,6 +619,10 @@ public partial class MainWindow : Window
                 _activeTab = null;
             }
             tab.Source?.Dispose();
+        if (tab.ViewerControl is IDisposable disposableViewer && !ReferenceEquals(disposableViewer, tab.Source))
+        {
+            disposableViewer.Dispose();
+        }
         }
 
         ShowHome();

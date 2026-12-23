@@ -158,7 +158,7 @@ public sealed class CodeSyntaxHighlighter : ISyntaxHighlighter
         new(
             Id: "html",
             DisplayName: "HTML",
-            Extensions: [".html", ".htm"],
+            Extensions: [".html", ".htm", ".xhtml", ".shtml", ".svg"],
             LexerMode: SyntaxLexerMode.Markup,
             LineComment: null,
             BlockCommentStart: "<!--",

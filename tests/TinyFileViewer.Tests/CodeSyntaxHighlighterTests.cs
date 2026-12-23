@@ -16,6 +16,11 @@ public class CodeSyntaxHighlighterTests
     [InlineData("config.json", FileKind.Code)]
     [InlineData("MainWindow.xaml", FileKind.Code)]
     [InlineData("query.sql", FileKind.Code)]
+    [InlineData("page.html", FileKind.Html)]
+    [InlineData("index.htm", FileKind.Html)]
+    [InlineData("doc.xhtml", FileKind.Html)]
+    [InlineData("header.shtml", FileKind.Html)]
+    [InlineData("logo.svg", FileKind.Html)]
     [InlineData("notes.txt", FileKind.Text)]
     public void FileTypeDetector_ClassifiesCodeFilesAsCode(string fileName, FileKind expected)
     {
@@ -31,6 +36,10 @@ public class CodeSyntaxHighlighterTests
     [InlineData("data.json", "json")]
     [InlineData("MainWindow.xaml", "xml")]
     [InlineData("index.html", "html")]
+    [InlineData("index.htm", "html")]
+    [InlineData("doc.xhtml", "html")]
+    [InlineData("header.shtml", "html")]
+    [InlineData("logo.svg", "html")]
     [InlineData("styles.css", "css")]
     [InlineData("schema.sql", "sql")]
     [InlineData("deploy.ps1", "powershell")]
