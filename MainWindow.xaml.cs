@@ -3,6 +3,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using TinyFileViewer.Application.Interfaces;
 using TinyFileViewer.Application.Services;
@@ -34,6 +36,7 @@ public partial class MainWindow : Window
 
     private readonly IFileTypeDetector _fileTypeDetector = new FileTypeDetector();
     private readonly ICsvParser _csvParser = new Rfc4180CsvParser();
+    private readonly IXlsxWorkbookReader _xlsxReader = new XlsxWorkbookReader();
     private readonly IMarkdownParser _markdownParser = new SimpleMarkdownParser();
     private readonly ISyntaxHighlighter _syntaxHighlighter = new CodeSyntaxHighlighter();
     private readonly ITextDocumentService _textDocumentService = new TextDocumentService();
@@ -49,6 +52,7 @@ public partial class MainWindow : Window
     private bool _showingHome = true;
     private bool _isUpdatingCombos;
     private bool _bypassClosePrompt;
+    private DispatcherTimer? _toastTimer;
 
     public MainWindow()
     {
@@ -89,7 +93,11 @@ public partial class MainWindow : Window
     private void InitializeWorkspacePicker()
     {
         ctrl_workspace_picker.Initialize(_appDataStore);
-        ctrl_workspace_picker.ActiveWorkspaceChanged += (_, _) => ctrl_doc_center.OnWorkspaceChanged();
+        ctrl_workspace_picker.ActiveWorkspaceChanged += (_, _) =>
+        {
+            ctrl_doc_center.OnWorkspaceChanged();
+            RenderTabStrip();
+        };
         ctrl_workspace_picker.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
     }
 
@@ -105,6 +113,7 @@ public partial class MainWindow : Window
             }
         };
         ctrl_doc_center.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
+        ctrl_doc_center.PinnedFilesChanged += (_, _) => RenderTabStrip();
     }
 
     private async void OnOpenFileClick(object sender, RoutedEventArgs e)
@@ -113,10 +122,11 @@ public partial class MainWindow : Window
         {
             Title = "Open File(s)",
             Multiselect = true,
-            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.html;*.htm;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
+            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.xlsx;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.html;*.htm;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
                      "Code Files (*.cs;*.py;*.js;*.ts;*.json;*.xml;*.html;*.css;*.sql;*.go;*.rs;*.cpp;*.java)|*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.json;*.xml;*.xaml;*.html;*.htm;*.css;*.scss;*.sql;*.ps1;*.sh;*.yaml;*.yml;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt|" +
                      "Markdown (*.md;*.markdown)|*.md;*.markdown|" +
                      "CSV / TSV (*.csv;*.tsv)|*.csv;*.tsv|" +
+                     "Excel Workbook (*.xlsx)|*.xlsx|" +
                      "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff|" +
                      "All Files (*.*)|*.*"
         };
@@ -174,6 +184,14 @@ public partial class MainWindow : Window
                     var csvViewer = new CsvViewerControl();
                     csvViewer.LoadSource(csvSource, _csvParser, _clipboardService, _appDataStore, textSource, _textDocumentService);
                     viewerControl = csvViewer;
+                    break;
+                }
+                case FileKind.Xlsx:
+                {
+                    var workbook = await _xlsxReader.ReadAsync(fullPath);
+                    var xlsxViewer = new XlsxViewerControl();
+                    xlsxViewer.LoadWorkbook(workbook, _clipboardService);
+                    viewerControl = xlsxViewer;
                     break;
                 }
                 case FileKind.Markdown:
@@ -332,12 +350,50 @@ public partial class MainWindow : Window
         _appDataStore.RecordRecentDocument(fullSaved, tab.Kind);
         ctrl_doc_center.Refresh();
 
+        if (tab.ViewerControl is IEditableDocumentControl editable && editable.IsEditMode)
+        {
+            await editable.SetEditModeAsync(false);
+            if (!_showingHome && _activeTab == tab)
+            {
+                SyncEditModeButton(tab);
+            }
+        }
+
+        string savedFileName = Path.GetFileName(fullSaved);
         if (!_showingHome && _activeTab == tab)
         {
             lbl_file_path.Text = fullSaved;
+            lbl_status_message.Text = $"Saved {savedFileName} — Read-Only mode";
             UpdateWindowTitleForTab(tab);
         }
+
+        ShowToastNotification("File Saved", $"Saved '{savedFileName}' and switched to Read-Only mode.");
         RenderTabStrip();
+    }
+
+    private void ShowToastNotification(string title, string message, int durationSeconds = 3)
+    {
+        lbl_toast_title.Text = title;
+        lbl_toast_message.Text = message;
+        toast_notification.Visibility = Visibility.Visible;
+
+        _toastTimer?.Stop();
+        _toastTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(durationSeconds)
+        };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer?.Stop();
+            toast_notification.Visibility = Visibility.Collapsed;
+        };
+        _toastTimer.Start();
+    }
+
+    private void OnToastCloseClick(object sender, RoutedEventArgs e)
+    {
+        _toastTimer?.Stop();
+        toast_notification.Visibility = Visibility.Collapsed;
     }
 
     private void ShowHome()
@@ -442,17 +498,17 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs)
         {
             bool isActive = !_showingHome && _activeTab == tab;
+            string? highlightHex = _appDataStore.GetFileHighlightColor(tab.FilePath, ctrl_doc_center.ActiveGroupId);
+            Color? highlightColor = HighlightBrushHelper.TryParseHexColor(highlightHex);
 
             var pill = new Border
             {
                 CornerRadius = new CornerRadius(5),
-                BorderThickness = new Thickness(1),
                 Margin = new Thickness(0, 0, 6, 0),
                 Padding = new Thickness(8, 3, 4, 3),
                 ToolTip = tab.FilePath
             };
-            pill.SetResourceReference(Border.BackgroundProperty, isActive ? "BgSelectedBrush" : "BgElevatedBrush");
-            pill.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBrush" : "BorderSubtleBrush");
+            HighlightBrushHelper.ApplyRowHighlightBorder(pill, highlightColor, isActive);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
 

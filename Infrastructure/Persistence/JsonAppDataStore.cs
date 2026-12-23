@@ -323,6 +323,38 @@ public sealed class JsonAppDataStore : IAppDataStore
         }
     }
 
+    public string? GetFileHighlightColor(string filePath, string? preferredGroupId = null)
+    {
+        string normalized = NormalizePath(filePath);
+        lock (_sync)
+        {
+            var ws = GetActiveWorkspace();
+            if (!string.IsNullOrWhiteSpace(preferredGroupId))
+            {
+                var preferred = ws.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, preferredGroupId, StringComparison.Ordinal));
+                if (preferred is not null &&
+                    preferred.FilePaths.Any(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)) &&
+                    preferred.FileHighlightColors.TryGetValue(normalized, out string? preferredHex) &&
+                    !string.IsNullOrWhiteSpace(preferredHex))
+                {
+                    return preferredHex;
+                }
+            }
+
+            foreach (var group in ws.PinnedGroups)
+            {
+                if (group.FilePaths.Any(p => string.Equals(p, normalized, StringComparison.OrdinalIgnoreCase)) &&
+                    group.FileHighlightColors.TryGetValue(normalized, out string? hex) &&
+                    !string.IsNullOrWhiteSpace(hex))
+                {
+                    return hex;
+                }
+            }
+
+            return null;
+        }
+    }
+
     public void SetPinnedFileHighlightColor(string groupId, string filePath, string? colorHex)
         => SetPinnedFileHighlightColor(GetActiveWorkspace().Id, groupId, filePath, colorHex);
 

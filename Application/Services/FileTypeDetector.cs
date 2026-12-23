@@ -17,6 +17,7 @@ public sealed class FileTypeDetector : IFileTypeDetector
 
         [".csv"] = FileKind.Csv,
         [".tsv"] = FileKind.Csv,
+        [".xlsx"] = FileKind.Xlsx,
 
         [".png"] = FileKind.Image,
         [".jpg"] = FileKind.Image,

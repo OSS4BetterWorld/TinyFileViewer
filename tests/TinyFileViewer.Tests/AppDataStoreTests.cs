@@ -309,4 +309,31 @@ public sealed class AppDataStoreTests : IDisposable
     {
         Assert.Equal(expected, PinnedFileHighlightPalette.NormalizeHex(input));
     }
+
+    [Fact]
+    public void GetFileHighlightColor_PrefersActiveGroupAndFallsBackToAnyPinnedGroup()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var groupA = store.GetActiveWorkspace().PinnedGroups[0];
+        var groupB = store.CreatePinnedGroup("Secondary");
+
+        string filePath = Path.Combine(_tempDir, "report.xlsx");
+        string unpinnedPath = Path.Combine(_tempDir, "other.txt");
+
+        store.PinFileToGroup(groupA.Id, filePath);
+        store.PinFileToGroup(groupB.Id, filePath);
+        store.SetPinnedFileHighlightColor(groupA.Id, filePath, "#F59E0B");
+        store.SetPinnedFileHighlightColor(groupB.Id, filePath, "#3B82F6");
+
+        Assert.Equal("#F59E0B", store.GetFileHighlightColor(filePath, groupA.Id));
+        Assert.Equal("#3B82F6", store.GetFileHighlightColor(filePath, groupB.Id));
+
+        // Removing highlight from preferred group falls back to other pinned group
+        store.SetPinnedFileHighlightColor(groupA.Id, filePath, null);
+        Assert.Equal("#3B82F6", store.GetFileHighlightColor(filePath, groupA.Id));
+
+        Assert.Null(store.GetFileHighlightColor(unpinnedPath, groupA.Id));
+    }
 }

@@ -73,6 +73,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
@@ -131,8 +132,70 @@
                                 Click="OnPinFileBrowseClick"/>
                     </StackPanel>
 
+                    <!-- Multi-Select Action Bar -->
+                    <Border x:Name="bar_dc_pinned_multiselect"
+                            Grid.Row="3"
+                            Tag="sc_pinned_multiselect_bar"
+                            Background="{DynamicResource BgElevatedBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="8,5"
+                            Margin="0,0,0,8"
+                            Visibility="Collapsed">
+                        <DockPanel LastChildFill="False">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <CheckBox x:Name="chk_dc_select_all_pinned"
+                                          Tag="sc_checkbox"
+                                          Content="Select All"
+                                          VerticalAlignment="Center"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          Click="OnSelectAllPinnedClick"/>
+                                <TextBlock x:Name="lbl_dc_selected_count"
+                                           Text="0 selected"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="10,0,0,0"/>
+                            </StackPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="btn_dc_open_selected"
+                                        Content="Open Selected"
+                                        Style="{StaticResource sc_btn_primary}"
+                                        Tag="sc_btn_primary"
+                                        Padding="8,3"
+                                        IsEnabled="False"
+                                        Click="OnOpenSelectedPinnedClick"/>
+                                <Button x:Name="btn_dc_color_selected"
+                                        Content="Set Color"
+                                        Style="{StaticResource sc_btn}"
+                                        Tag="sc_btn"
+                                        Padding="8,3"
+                                        Margin="6,0,0,0"
+                                        IsEnabled="False"
+                                        Click="OnSetColorSelectedPinnedClick"/>
+                                <Button x:Name="btn_dc_unpin_selected"
+                                        Content="Unpin Selected"
+                                        Style="{StaticResource sc_btn}"
+                                        Tag="sc_btn"
+                                        Padding="8,3"
+                                        Margin="6,0,0,0"
+                                        IsEnabled="False"
+                                        Click="OnUnpinSelectedPinnedClick"/>
+                                <Button x:Name="btn_dc_clear_selection"
+                                        Content="Clear"
+                                        Style="{StaticResource sc_btn}"
+                                        Tag="sc_btn"
+                                        Padding="7,3"
+                                        Margin="6,0,0,0"
+                                        IsEnabled="False"
+                                        Click="OnClearPinnedSelectionClick"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
                     <!-- Active Group Files -->
-                    <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto">
                         <StackPanel x:Name="sp_pinned_files"/>
                     </ScrollViewer>
                 </Grid>

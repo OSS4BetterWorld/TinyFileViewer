@@ -100,6 +100,48 @@
         <Grid x:Name="grid_viewer_host" Grid.Row="2">
             <controls:DocumentCenterControl x:Name="ctrl_doc_center"/>
             <Grid x:Name="grid_tab_content" Visibility="Collapsed"/>
+
+            <!-- Non-blocking Toast Notification Popup -->
+            <Border x:Name="toast_notification"
+                    Tag="sc_toast"
+                    Visibility="Collapsed"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,20,20"
+                    Padding="14,10"
+                    CornerRadius="8"
+                    BorderThickness="1.5"
+                    Background="{DynamicResource BgElevatedBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    Panel.ZIndex="100"
+                    MaxWidth="420">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="14" ShadowDepth="3" Opacity="0.35" Color="#000000"/>
+                </Border.Effect>
+                <DockPanel LastChildFill="True">
+                    <Button x:Name="btn_toast_close"
+                            DockPanel.Dock="Right"
+                            Content="×"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="{DynamicResource TextSecondaryBrush}"
+                            FontWeight="Bold"
+                            FontSize="14"
+                            Padding="8,0,0,0"
+                            Cursor="Hand"
+                            VerticalAlignment="Top"
+                            Click="OnToastCloseClick"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="22" Height="22" CornerRadius="11" Background="{DynamicResource AccentBrush}" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <TextBlock Text="✓" Foreground="White" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel>
+                            <TextBlock x:Name="lbl_toast_title" Text="Saved" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock x:Name="lbl_toast_message" Text="" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
         </Grid>
 
         <!-- Bottom Status Bar -->

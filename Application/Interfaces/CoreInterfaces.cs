@@ -31,6 +31,11 @@ public interface ICsvParser
     string FormatRows(IEnumerable<IReadOnlyList<string>> rows, char delimiter);
 }
 
+public interface IXlsxWorkbookReader
+{
+    Task<XlsxWorkbookData> ReadAsync(string filePath, CancellationToken cancellationToken = default);
+}
+
 public interface IMarkdownParser
 {
     MarkdownDocument Parse(string markdown);
@@ -96,6 +101,7 @@ public interface IAppDataStore
     void UnpinFileFromGroup(string workspaceId, string groupId, string filePath);
     string? GetPinnedFileHighlightColor(string groupId, string filePath);
     string? GetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath);
+    string? GetFileHighlightColor(string filePath, string? preferredGroupId = null);
     void SetPinnedFileHighlightColor(string groupId, string filePath, string? colorHex);
     void SetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath, string? colorHex);
 

@@ -49,4 +49,38 @@ internal static class HighlightBrushHelper
         }
         return DefaultColorHex;
     }
+
+    public static Color? TryParseHexColor(string? hex)
+    {
+        string? normalized = PinnedFileHighlightPalette.NormalizeHex(hex);
+        if (normalized is null) return null;
+
+        try
+        {
+            return (Color)ColorConverter.ConvertFromString(normalized);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static void ApplyRowHighlightBorder(Border border, Color? highlightColor, bool isActive = false)
+    {
+        if (highlightColor.HasValue)
+        {
+            Color c = highlightColor.Value;
+            byte bgAlpha = isActive ? (byte)76 : (byte)46;
+            byte borderAlpha = isActive ? (byte)255 : (byte)215;
+            border.Background = new SolidColorBrush(Color.FromArgb(bgAlpha, c.R, c.G, c.B));
+            border.BorderBrush = new SolidColorBrush(Color.FromArgb(borderAlpha, c.R, c.G, c.B));
+            border.BorderThickness = isActive ? new Thickness(4, 1.5, 1.5, 1.5) : new Thickness(4, 1, 1, 1);
+        }
+        else
+        {
+            border.SetResourceReference(Border.BackgroundProperty, isActive ? "BgSelectedBrush" : "BgElevatedBrush");
+            border.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBrush" : "BorderSubtleBrush");
+            border.BorderThickness = new Thickness(1);
+        }
+    }
 }

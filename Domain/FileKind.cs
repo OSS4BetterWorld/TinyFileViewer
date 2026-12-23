@@ -10,5 +10,6 @@ public enum FileKind
     Markdown = 2,
     Csv = 3,
     Image = 4,
-    Code = 5
+    Code = 5,
+    Xlsx = 6
 }

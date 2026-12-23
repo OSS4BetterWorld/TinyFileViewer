@@ -18,10 +18,13 @@ public partial class DocumentCenterControl : UserControl
     private string? _renamingGroupId;
     private bool _isHandlingRenameCommit;
     private Popup? _activeColorPickerPopup;
+    private readonly HashSet<string> _selectedPinnedPaths = new(StringComparer.OrdinalIgnoreCase);
+    private List<string> _visiblePinnedPaths = [];
 
     public event EventHandler<string>? OpenFileRequested;
     public event EventHandler<IReadOnlyList<string>>? OpenMultipleFilesRequested;
     public event EventHandler<string>? StatusChanged;
+    public event EventHandler? PinnedFilesChanged;
 
     public string? ActiveGroupId => _activeGroupId;
 
@@ -43,6 +46,7 @@ public partial class DocumentCenterControl : UserControl
         if (_appData is null) return;
         CloseColorPickerPopup();
         _renamingGroupId = null;
+        _selectedPinnedPaths.Clear();
         _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
         Refresh();
     }
@@ -97,16 +101,17 @@ public partial class DocumentCenterControl : UserControl
 
     private UIElement BuildRecentRow(RecentDocumentEntry entry)
     {
+        string? highlightHex = _appData?.GetFileHighlightColor(entry.FilePath, _activeGroupId);
+        Color? highlightColor = HighlightBrushHelper.TryParseHexColor(highlightHex);
+
         var border = new Border
         {
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 6),
-            BorderThickness = new Thickness(1),
             Tag = "sc_recent_row"
         };
-        border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
-        border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+        HighlightBrushHelper.ApplyRowHighlightBorder(border, highlightColor);
 
         var dock = new DockPanel { LastChildFill = true };
 
@@ -122,6 +127,7 @@ public partial class DocumentCenterControl : UserControl
             if (_appData is null || _activeGroupId is null) return;
             _appData.PinFileToGroup(_activeGroupId, entry.FilePath);
             Refresh();
+            PinnedFilesChanged?.Invoke(this, EventArgs.Empty);
             StatusChanged?.Invoke(this, $"Pinned {Path.GetFileName(entry.FilePath)}");
         };
 
@@ -244,6 +250,7 @@ public partial class DocumentCenterControl : UserControl
             {
                 _activeGroupId = id;
                 _renamingGroupId = null;
+                _selectedPinnedPaths.Clear();
                 RenderGroupTabs();
                 RenderPinnedFiles();
             };
@@ -285,7 +292,12 @@ public partial class DocumentCenterControl : UserControl
                         p.Contains(filter, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
+        _visiblePinnedPaths = files;
+        _selectedPinnedPaths.IntersectWith(group.FilePaths);
+
         btn_dc_open_group_tabs.IsEnabled = group.FilePaths.Count > 0;
+        bar_dc_pinned_multiselect.Visibility = files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SyncMultiSelectToolbarState();
 
         if (files.Count == 0)
         {
@@ -310,7 +322,7 @@ public partial class DocumentCenterControl : UserControl
     private UIElement BuildPinnedRow(string groupId, string filePath)
     {
         string? highlightHex = _appData?.GetPinnedFileHighlightColor(groupId, filePath);
-        Color? highlightColor = TryParseHexColor(highlightHex);
+        Color? highlightColor = HighlightBrushHelper.TryParseHexColor(highlightHex);
 
         var border = new Border
         {
@@ -319,22 +331,30 @@ public partial class DocumentCenterControl : UserControl
             Margin = new Thickness(0, 0, 0, 6),
             Tag = "sc_pinned_row"
         };
-
-        if (highlightColor.HasValue)
-        {
-            Color c = highlightColor.Value;
-            border.Background = new SolidColorBrush(Color.FromArgb(46, c.R, c.G, c.B));
-            border.BorderBrush = new SolidColorBrush(Color.FromArgb(215, c.R, c.G, c.B));
-            border.BorderThickness = new Thickness(4, 1, 1, 1);
-        }
-        else
-        {
-            border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
-            border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
-            border.BorderThickness = new Thickness(1);
-        }
+        HighlightBrushHelper.ApplyRowHighlightBorder(border, highlightColor);
 
         var dock = new DockPanel { LastChildFill = true };
+
+        var chkSelect = new CheckBox
+        {
+            IsChecked = _selectedPinnedPaths.Contains(filePath),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 8, 0),
+            Tag = "sc_pinned_checkbox",
+            ToolTip = "Select for bulk actions"
+        };
+        chkSelect.Checked += (_, _) =>
+        {
+            _selectedPinnedPaths.Add(filePath);
+            SyncMultiSelectToolbarState();
+        };
+        chkSelect.Unchecked += (_, _) =>
+        {
+            _selectedPinnedPaths.Remove(filePath);
+            SyncMultiSelectToolbarState();
+        };
+        DockPanel.SetDock(chkSelect, Dock.Left);
+        dock.Children.Add(chkSelect);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(actions, Dock.Right);
@@ -375,8 +395,10 @@ public partial class DocumentCenterControl : UserControl
         var btnUnpin = new Button { Content = "Unpin", Style = (Style)FindResource("sc_btn"), Tag = "sc_btn", Padding = new Thickness(8, 3, 8, 3) };
         btnUnpin.Click += (_, _) =>
         {
+            _selectedPinnedPaths.Remove(filePath);
             _appData?.UnpinFileFromGroup(groupId, filePath);
             Refresh();
+            PinnedFilesChanged?.Invoke(this, EventArgs.Empty);
         };
 
         actions.Children.Add(btnColor);
@@ -442,7 +464,7 @@ public partial class DocumentCenterControl : UserControl
                 Width = 12,
                 Height = 12,
                 CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(TryParseHexColor(preset.Hex) ?? Colors.Transparent)
+                Background = new SolidColorBrush(HighlightBrushHelper.TryParseHexColor(preset.Hex) ?? Colors.Transparent)
             };
             var item = new MenuItem
             {
@@ -469,6 +491,19 @@ public partial class DocumentCenterControl : UserControl
     }
 
     private void OpenHighlightColorPicker(UIElement anchor, string groupId, string filePath, string? currentHex)
+    {
+        OpenHighlightColorPicker(
+            anchor,
+            currentHex,
+            allowClear: !string.IsNullOrWhiteSpace(currentHex),
+            onColorSelected: hex => ApplyPinnedFileHighlight(groupId, filePath, hex));
+    }
+
+    private void OpenHighlightColorPicker(
+        UIElement anchor,
+        string? currentHex,
+        bool allowClear,
+        Action<string?> onColorSelected)
     {
         CloseColorPickerPopup();
 
@@ -497,7 +532,7 @@ public partial class DocumentCenterControl : UserControl
         var swatchRow = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var preset in PinnedFileHighlightPalette.Presets)
         {
-            Color presetColor = TryParseHexColor(preset.Hex) ?? Colors.Transparent;
+            Color presetColor = HighlightBrushHelper.TryParseHexColor(preset.Hex) ?? Colors.Transparent;
             bool isSelected = string.Equals(currentHex, preset.Hex, StringComparison.OrdinalIgnoreCase);
             var swatchBtn = new Button
             {
@@ -515,7 +550,7 @@ public partial class DocumentCenterControl : UserControl
             swatchBtn.Click += (_, _) =>
             {
                 CloseColorPickerPopup();
-                ApplyPinnedFileHighlight(groupId, filePath, hex);
+                onColorSelected(hex);
             };
             swatchRow.Children.Add(swatchBtn);
         }
@@ -541,7 +576,7 @@ public partial class DocumentCenterControl : UserControl
                 return;
             }
             CloseColorPickerPopup();
-            ApplyPinnedFileHighlight(groupId, filePath, normalized);
+            onColorSelected(normalized);
         }
 
         txtCustomHex.KeyDown += (_, e) =>
@@ -577,12 +612,12 @@ public partial class DocumentCenterControl : UserControl
             Tag = "sc_btn",
             Padding = new Thickness(7, 3, 7, 3),
             Margin = new Thickness(4, 0, 0, 0),
-            IsEnabled = !string.IsNullOrWhiteSpace(currentHex)
+            IsEnabled = allowClear
         };
         btnClear.Click += (_, _) =>
         {
             CloseColorPickerPopup();
-            ApplyPinnedFileHighlight(groupId, filePath, null);
+            onColorSelected(null);
         };
 
         customRow.Children.Add(txtCustomHex);
@@ -627,7 +662,8 @@ public partial class DocumentCenterControl : UserControl
     {
         if (_appData is null) return;
         _appData.SetPinnedFileHighlightColor(groupId, filePath, colorHex);
-        RenderPinnedFiles();
+        Refresh();
+        PinnedFilesChanged?.Invoke(this, EventArgs.Empty);
 
         string fileName = Path.GetFileName(filePath);
         if (string.IsNullOrWhiteSpace(colorHex))
@@ -641,18 +677,125 @@ public partial class DocumentCenterControl : UserControl
         }
     }
 
-    private static Color? TryParseHexColor(string? hex)
+    private void ApplyPinnedFilesHighlight(string groupId, IReadOnlyList<string> filePaths, string? colorHex)
     {
-        string? normalized = PinnedFileHighlightPalette.NormalizeHex(hex);
-        if (normalized is null) return null;
-        try
+        if (_appData is null || filePaths.Count == 0) return;
+        foreach (string path in filePaths)
         {
-            return (Color)ColorConverter.ConvertFromString(normalized);
+            _appData.SetPinnedFileHighlightColor(groupId, path, colorHex);
         }
-        catch
+        Refresh();
+        PinnedFilesChanged?.Invoke(this, EventArgs.Empty);
+
+        if (string.IsNullOrWhiteSpace(colorHex))
         {
-            return null;
+            StatusChanged?.Invoke(this, $"Cleared highlight for {filePaths.Count} pinned file(s)");
         }
+        else
+        {
+            string label = PinnedFileHighlightPalette.GetDisplayName(colorHex);
+            StatusChanged?.Invoke(this, $"Highlighted {filePaths.Count} pinned file(s) ({label})");
+        }
+    }
+
+    private void SyncMultiSelectToolbarState()
+    {
+        int selectedCount = _selectedPinnedPaths.Count;
+        int visibleCount = _visiblePinnedPaths.Count;
+        bool hasSelection = selectedCount > 0;
+
+        lbl_dc_selected_count.Text = $"{selectedCount} selected";
+        btn_dc_open_selected.IsEnabled = hasSelection;
+        btn_dc_color_selected.IsEnabled = hasSelection;
+        btn_dc_unpin_selected.IsEnabled = hasSelection;
+        btn_dc_clear_selection.IsEnabled = hasSelection;
+
+        if (visibleCount == 0 || selectedCount == 0)
+        {
+            chk_dc_select_all_pinned.IsChecked = false;
+        }
+        else if (_visiblePinnedPaths.All(p => _selectedPinnedPaths.Contains(p)))
+        {
+            chk_dc_select_all_pinned.IsChecked = true;
+        }
+        else
+        {
+            chk_dc_select_all_pinned.IsChecked = null;
+        }
+    }
+
+    private List<string> GetOrderedSelectedPinnedPaths()
+    {
+        if (_appData is null || _activeGroupId is null) return [];
+        var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
+        if (group is null) return [];
+        return group.FilePaths.Where(p => _selectedPinnedPaths.Contains(p)).ToList();
+    }
+
+    private void OnSelectAllPinnedClick(object sender, RoutedEventArgs e)
+    {
+        bool selectAll = chk_dc_select_all_pinned.IsChecked == true;
+        if (selectAll)
+        {
+            foreach (string path in _visiblePinnedPaths)
+            {
+                _selectedPinnedPaths.Add(path);
+            }
+        }
+        else
+        {
+            foreach (string path in _visiblePinnedPaths)
+            {
+                _selectedPinnedPaths.Remove(path);
+            }
+        }
+        RenderPinnedFiles();
+    }
+
+    private void OnOpenSelectedPinnedClick(object sender, RoutedEventArgs e)
+    {
+        var selected = GetOrderedSelectedPinnedPaths();
+        if (selected.Count == 0) return;
+        OpenMultipleFilesRequested?.Invoke(this, selected);
+        StatusChanged?.Invoke(this, $"Opened {selected.Count} selected file(s)");
+    }
+
+    private void OnSetColorSelectedPinnedClick(object sender, RoutedEventArgs e)
+    {
+        if (_activeGroupId is null) return;
+        var selected = GetOrderedSelectedPinnedPaths();
+        if (selected.Count == 0) return;
+
+        string groupId = _activeGroupId;
+        OpenHighlightColorPicker(
+            btn_dc_color_selected,
+            currentHex: null,
+            allowClear: true,
+            onColorSelected: colorHex => ApplyPinnedFilesHighlight(groupId, selected, colorHex));
+    }
+
+    private void OnUnpinSelectedPinnedClick(object sender, RoutedEventArgs e)
+    {
+        if (_appData is null || _activeGroupId is null) return;
+        var selected = GetOrderedSelectedPinnedPaths();
+        if (selected.Count == 0) return;
+
+        foreach (string path in selected)
+        {
+            _appData.UnpinFileFromGroup(_activeGroupId, path);
+            _selectedPinnedPaths.Remove(path);
+        }
+
+        Refresh();
+        PinnedFilesChanged?.Invoke(this, EventArgs.Empty);
+        StatusChanged?.Invoke(this, $"Unpinned {selected.Count} selected file(s)");
+    }
+
+    private void OnClearPinnedSelectionClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedPinnedPaths.Count == 0) return;
+        _selectedPinnedPaths.Clear();
+        RenderPinnedFiles();
     }
 
     private void OnFilterTextChanged(object sender, TextChangedEventArgs e) => Refresh();
