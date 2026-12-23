@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private readonly IFileTypeDetector _fileTypeDetector = new FileTypeDetector();
     private readonly ICsvParser _csvParser = new Rfc4180CsvParser();
     private readonly IXlsxWorkbookReader _xlsxReader = new XlsxWorkbookReader();
+    private readonly IDocxDocumentReader _docxReader = new DocxDocumentReader();
     private readonly IMarkdownParser _markdownParser = new SimpleMarkdownParser();
     private readonly ISyntaxHighlighter _syntaxHighlighter = new CodeSyntaxHighlighter();
     private readonly ITextDocumentService _textDocumentService = new TextDocumentService();
@@ -122,11 +123,15 @@ public partial class MainWindow : Window
         {
             Title = "Open File(s)",
             Multiselect = true,
-            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.xlsx;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.html;*.htm;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
-                     "Code Files (*.cs;*.py;*.js;*.ts;*.json;*.xml;*.html;*.css;*.sql;*.go;*.rs;*.cpp;*.java)|*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.json;*.xml;*.xaml;*.html;*.htm;*.css;*.scss;*.sql;*.ps1;*.sh;*.yaml;*.yml;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt|" +
+            Filter = "All Supported|*.md;*.markdown;*.csv;*.tsv;*.xlsx;*.docx;*.pdf;*.html;*.htm;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.txt;*.log;*.json;*.xml;*.xaml;*.csproj;*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.css;*.scss;*.yaml;*.yml;*.ini;*.cfg;*.toml;*.sql;*.ps1;*.sh;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt;*.rb;*.php;*.lua|" +
+                     "Documents (*.docx;*.pdf;*.html;*.htm;*.md;*.markdown)|*.docx;*.pdf;*.html;*.htm;*.md;*.markdown|" +
+                     "Code Files (*.cs;*.py;*.js;*.ts;*.json;*.xml;*.css;*.sql;*.go;*.rs;*.cpp;*.java)|*.cs;*.py;*.js;*.jsx;*.ts;*.tsx;*.json;*.xml;*.xaml;*.css;*.scss;*.sql;*.ps1;*.sh;*.yaml;*.yml;*.go;*.rs;*.c;*.cpp;*.h;*.hpp;*.java;*.kt|" +
                      "Markdown (*.md;*.markdown)|*.md;*.markdown|" +
                      "CSV / TSV (*.csv;*.tsv)|*.csv;*.tsv|" +
                      "Excel Workbook (*.xlsx)|*.xlsx|" +
+                     "Word Document (*.docx)|*.docx|" +
+                     "PDF Document (*.pdf)|*.pdf|" +
+                     "HTML Document (*.html;*.htm)|*.html;*.htm|" +
                      "Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff|" +
                      "All Files (*.*)|*.*"
         };
@@ -190,8 +195,32 @@ public partial class MainWindow : Window
                 {
                     var workbook = await _xlsxReader.ReadAsync(fullPath);
                     var xlsxViewer = new XlsxViewerControl();
-                    xlsxViewer.LoadWorkbook(workbook, _clipboardService);
+                    xlsxViewer.LoadWorkbook(workbook, _clipboardService, _appDataStore);
                     viewerControl = xlsxViewer;
+                    break;
+                }
+                case FileKind.Docx:
+                {
+                    var docx = await _docxReader.ReadAsync(fullPath);
+                    var docxViewer = new DocxViewerControl();
+                    docxViewer.LoadDocument(docx, _clipboardService);
+                    viewerControl = docxViewer;
+                    break;
+                }
+                case FileKind.Html:
+                {
+                    var htmlViewer = new HtmlViewerControl();
+                    await htmlViewer.LoadFileAsync(fullPath);
+                    source = htmlViewer;
+                    viewerControl = htmlViewer;
+                    break;
+                }
+                case FileKind.Pdf:
+                {
+                    var pdfViewer = new PdfViewerControl();
+                    await pdfViewer.LoadFileAsync(fullPath);
+                    source = pdfViewer;
+                    viewerControl = pdfViewer;
                     break;
                 }
                 case FileKind.Markdown:

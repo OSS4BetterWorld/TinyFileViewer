@@ -11,5 +11,8 @@ public enum FileKind
     Csv = 3,
     Image = 4,
     Code = 5,
-    Xlsx = 6
+    Xlsx = 6,
+    Docx = 7,
+    Html = 8,
+    Pdf = 9
 }

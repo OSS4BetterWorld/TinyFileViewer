@@ -47,5 +47,6 @@ public sealed class AppDataState
     public string? ActiveWorkspaceId { get; set; }
     public List<PinnedDocumentGroup> PinnedGroups { get; set; } = [];
     public Dictionary<string, CsvHighlightData> CsvHighlights { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, Dictionary<string, CsvHighlightData>> XlsxHighlights { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, MarkdownHighlightData> MarkdownHighlights { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

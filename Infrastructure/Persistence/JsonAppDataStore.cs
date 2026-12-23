@@ -394,17 +394,9 @@ public sealed class JsonAppDataStore : IAppDataStore
         string normalized = NormalizePath(filePath);
         lock (_sync)
         {
-            if (State.CsvHighlights.TryGetValue(normalized, out var data))
-            {
-                return new CsvHighlightData
-                {
-                    HighlightedRows = [.. data.HighlightedRows],
-                    HighlightedCells = [.. data.HighlightedCells],
-                    HighlightedRowColors = new Dictionary<int, string>(data.HighlightedRowColors ?? []),
-                    HighlightedCellColors = [.. data.HighlightedCellColors ?? []]
-                };
-            }
-            return new CsvHighlightData();
+            return State.CsvHighlights.TryGetValue(normalized, out var data)
+                ? CloneCsvHighlightData(data)
+                : new CsvHighlightData();
         }
     }
 
@@ -413,26 +405,84 @@ public sealed class JsonAppDataStore : IAppDataStore
         string normalized = NormalizePath(filePath);
         lock (_sync)
         {
-            if (data.HighlightedRows.Count == 0 &&
-                data.HighlightedCells.Count == 0 &&
-                data.HighlightedRowColors.Count == 0 &&
-                data.HighlightedCellColors.Count == 0)
+            if (IsCsvHighlightDataEmpty(data))
             {
                 State.CsvHighlights.Remove(normalized);
             }
             else
             {
-                State.CsvHighlights[normalized] = new CsvHighlightData
-                {
-                    HighlightedRows = [.. data.HighlightedRows.Distinct().Order()],
-                    HighlightedCells = [.. data.HighlightedCells.Distinct()],
-                    HighlightedRowColors = new Dictionary<int, string>(data.HighlightedRowColors),
-                    HighlightedCellColors = [.. data.HighlightedCellColors.Distinct()]
-                };
+                State.CsvHighlights[normalized] = NormalizeCsvHighlightData(data);
             }
         }
         Save();
     }
+
+    public CsvHighlightData GetXlsxHighlights(string filePath, string sheetName)
+    {
+        string normalized = NormalizePath(filePath);
+        string sheetKey = sheetName ?? string.Empty;
+        lock (_sync)
+        {
+            if (State.XlsxHighlights.TryGetValue(normalized, out var sheets) &&
+                sheets.TryGetValue(sheetKey, out var data))
+            {
+                return CloneCsvHighlightData(data);
+            }
+            return new CsvHighlightData();
+        }
+    }
+
+    public void SaveXlsxHighlights(string filePath, string sheetName, CsvHighlightData data)
+    {
+        string normalized = NormalizePath(filePath);
+        string sheetKey = sheetName ?? string.Empty;
+        lock (_sync)
+        {
+            if (IsCsvHighlightDataEmpty(data))
+            {
+                if (State.XlsxHighlights.TryGetValue(normalized, out var sheets))
+                {
+                    sheets.Remove(sheetKey);
+                    if (sheets.Count == 0)
+                    {
+                        State.XlsxHighlights.Remove(normalized);
+                    }
+                }
+            }
+            else
+            {
+                if (!State.XlsxHighlights.TryGetValue(normalized, out var sheets))
+                {
+                    sheets = new Dictionary<string, CsvHighlightData>(StringComparer.OrdinalIgnoreCase);
+                    State.XlsxHighlights[normalized] = sheets;
+                }
+                sheets[sheetKey] = NormalizeCsvHighlightData(data);
+            }
+        }
+        Save();
+    }
+
+    private static bool IsCsvHighlightDataEmpty(CsvHighlightData data) =>
+        data.HighlightedRows.Count == 0 &&
+        data.HighlightedCells.Count == 0 &&
+        data.HighlightedRowColors.Count == 0 &&
+        data.HighlightedCellColors.Count == 0;
+
+    private static CsvHighlightData CloneCsvHighlightData(CsvHighlightData data) => new()
+    {
+        HighlightedRows = [.. data.HighlightedRows],
+        HighlightedCells = [.. data.HighlightedCells],
+        HighlightedRowColors = new Dictionary<int, string>(data.HighlightedRowColors ?? []),
+        HighlightedCellColors = [.. data.HighlightedCellColors ?? []]
+    };
+
+    private static CsvHighlightData NormalizeCsvHighlightData(CsvHighlightData data) => new()
+    {
+        HighlightedRows = [.. data.HighlightedRows.Distinct().Order()],
+        HighlightedCells = [.. data.HighlightedCells.Distinct()],
+        HighlightedRowColors = new Dictionary<int, string>(data.HighlightedRowColors),
+        HighlightedCellColors = [.. data.HighlightedCellColors.Distinct()]
+    };
 
     public MarkdownHighlightData GetMarkdownHighlights(string filePath)
     {

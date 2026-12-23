@@ -336,4 +336,41 @@ public sealed class AppDataStoreTests : IDisposable
 
         Assert.Null(store.GetFileHighlightColor(unpinnedPath, groupA.Id));
     }
+
+    [Fact]
+    public void XlsxHighlights_SaveAndReload_PersistsPerSheetRowsAndCells()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        string xlsxPath = Path.Combine(_tempDir, "budget.xlsx");
+        var sheet1Data = new CsvHighlightData
+        {
+            HighlightedRows = [1],
+            HighlightedCells = [new CsvCellCoord(2, 3)],
+            HighlightedRowColors = new Dictionary<int, string> { [1] = "#F59E0B" },
+            HighlightedCellColors = [new CsvColoredCell(2, 3, "#10B981")]
+        };
+        var sheet2Data = new CsvHighlightData
+        {
+            HighlightedRows = [4],
+            HighlightedRowColors = new Dictionary<int, string> { [4] = "#3B82F6" }
+        };
+
+        store.SaveXlsxHighlights(xlsxPath, "Summary", sheet1Data);
+        store.SaveXlsxHighlights(xlsxPath, "Details", sheet2Data);
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+
+        var loadedSummary = reloaded.GetXlsxHighlights(xlsxPath, "Summary");
+        Assert.Equal([1], loadedSummary.HighlightedRows);
+        Assert.Equal("#F59E0B", loadedSummary.HighlightedRowColors[1]);
+        Assert.Single(loadedSummary.HighlightedCellColors);
+        Assert.Equal("#10B981", loadedSummary.HighlightedCellColors[0].ColorHex);
+
+        var loadedDetails = reloaded.GetXlsxHighlights(xlsxPath, "Details");
+        Assert.Equal([4], loadedDetails.HighlightedRows);
+        Assert.Equal("#3B82F6", loadedDetails.HighlightedRowColors[4]);
+    }
 }

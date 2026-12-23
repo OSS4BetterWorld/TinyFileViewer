@@ -1,0 +1,64 @@
+<UserControl x:Class="TinyFileViewer.Presentation.Controls.HtmlViewerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+             x:Name="ctrl_html_viewer"
+             Tag="sc_html_viewer">
+    <Grid Background="{DynamicResource BgPrimaryBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <Border x:Name="tb_html_bar" Grid.Row="0" Style="{StaticResource sc_toolbar}" Tag="sc_toolbar">
+            <DockPanel LastChildFill="False">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ToggleButton x:Name="btn_html_toggle_source"
+                                  Content="View Source"
+                                  Style="{StaticResource sc_toggle_btn}"
+                                  Tag="sc_toggle_btn"
+                                  Click="OnToggleSourceClick"/>
+                    <Button x:Name="btn_html_reload"
+                            Content="Reload"
+                            Style="{StaticResource sc_btn}"
+                            Tag="sc_btn"
+                            Margin="6,0,0,0"
+                            Click="OnReloadClick"/>
+                    <Button x:Name="btn_html_open_external"
+                            Content="Open in Browser"
+                            Style="{StaticResource sc_btn}"
+                            Tag="sc_btn"
+                            Margin="6,0,0,0"
+                            Click="OnOpenExternalClick"/>
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="0,0,10,0">
+                        <TextBlock x:Name="lbl_html_info" Text="HTML (Read-Only)" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                    </Border>
+                    <Button x:Name="btn_html_zoom_out" Content="−" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomOutClick"/>
+                    <TextBlock x:Name="lbl_html_zoom" Text="100%" VerticalAlignment="Center" Margin="6,0" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5" MinWidth="40" TextAlignment="Center"/>
+                    <Button x:Name="btn_html_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick"/>
+                    <Button x:Name="btn_html_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnZoomResetClick"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <wv2:WebView2 x:Name="wv_html_preview"/>
+            <TextBox x:Name="txt_html_source"
+                     Visibility="Collapsed"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     TextWrapping="NoWrap"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Auto"
+                     FontFamily="Consolas"
+                     FontSize="13"
+                     Padding="12"
+                     BorderThickness="0"
+                     Background="{DynamicResource BgPrimaryBrush}"
+                     Foreground="{DynamicResource TextPrimaryBrush}"/>
+        </Grid>
+    </Grid>
+</UserControl>

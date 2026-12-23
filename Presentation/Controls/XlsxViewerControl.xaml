@@ -12,34 +12,55 @@
 
         <!-- Toolbar -->
         <Border x:Name="tb_xlsx_bar" Grid.Row="0" Style="{StaticResource sc_toolbar}" Tag="sc_toolbar">
-            <DockPanel LastChildFill="False">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
-                    <CheckBox x:Name="chk_xlsx_first_row_header"
-                              Tag="sc_checkbox"
-                              Content="First row header"
-                              IsChecked="True"
-                              VerticalAlignment="Center"
-                              Foreground="{DynamicResource TextPrimaryBrush}"
-                              Click="OnFirstRowHeaderChanged"/>
-                    <TextBlock Text="Filter:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="14,0,6,0"/>
-                    <TextBox x:Name="txt_xlsx_search"
-                             Width="190"
-                             Style="{StaticResource sc_input}"
-                             Tag="sc_input"
-                             ToolTip="Filter rows in active sheet"
-                             TextChanged="OnSearchTextChanged"/>
-                </StackPanel>
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <CheckBox x:Name="chk_xlsx_first_row_header"
+                          Tag="sc_checkbox"
+                          Content="First row header"
+                          IsChecked="True"
+                          VerticalAlignment="Center"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
+                          Click="OnFirstRowHeaderChanged"/>
+                <TextBlock Text="Filter:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                <TextBox x:Name="txt_xlsx_search"
+                         Width="170"
+                         Style="{StaticResource sc_input}"
+                         Tag="sc_input"
+                         ToolTip="Filter rows in active sheet"
+                         TextChanged="OnSearchTextChanged"/>
 
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="0,0,10,0">
-                        <TextBlock x:Name="lbl_xlsx_info" Text="0 rows × 0 cols" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
-                    </Border>
-                    <Button x:Name="btn_xlsx_zoom_out" Content="−" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Click="OnZoomOutClick" ToolTip="Zoom Out"/>
-                    <TextBlock x:Name="lbl_xlsx_zoom" Text="100%" VerticalAlignment="Center" Margin="6,0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5"/>
-                    <Button x:Name="btn_xlsx_zoom_in" Content="+" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="8,3" Click="OnZoomInClick" ToolTip="Zoom In"/>
-                    <Button x:Name="btn_xlsx_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Padding="7,3" Margin="4,0,0,0" Click="OnZoomResetClick" ToolTip="Reset Zoom"/>
-                </StackPanel>
-            </DockPanel>
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+
+                <ComboBox x:Name="cmb_xlsx_highlight_color"
+                          Width="108"
+                          Margin="0,0,6,0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}"
+                          Tag="sc_combo"
+                          ToolTip="Select highlight color">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="12" Height="12" CornerRadius="3" Background="{Binding Hex}" Margin="0,0,6,0" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}"/>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button x:Name="btn_xlsx_highlight_cell" Content="Highlight Cell(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightCellsClick" ToolTip="Toggle highlight on selected cells (Ctrl+H)"/>
+                <Button x:Name="btn_xlsx_highlight_row" Content="Highlight Row(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnToggleHighlightRowsClick" ToolTip="Toggle highlight on selected rows"/>
+                <Button x:Name="btn_xlsx_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnClearHighlightsClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+
+                <Button x:Name="btn_xlsx_zoom_out" Content="−" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomOutClick" ToolTip="Zoom Out"/>
+                <TextBlock x:Name="lbl_xlsx_zoom" Text="100%" VerticalAlignment="Center" Margin="6,0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11.5" MinWidth="36" TextAlignment="Center"/>
+                <Button x:Name="btn_xlsx_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick" ToolTip="Zoom In"/>
+                <Button x:Name="btn_xlsx_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnZoomResetClick" ToolTip="Reset Zoom"/>
+
+                <Border Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="8,0,0,0">
+                    <TextBlock x:Name="lbl_xlsx_info" Text="0 rows × 0 cols" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                </Border>
+            </WrapPanel>
         </Border>
 
         <!-- Sheet Tabs Bar -->
@@ -57,6 +78,8 @@
         <!-- Spreadsheet DataGrid -->
         <DataGrid x:Name="dg_xlsx_grid"
                   Grid.Row="2"
+                  Style="{StaticResource sc_datagrid_virtual}"
+                  Tag="sc_datagrid_virtual"
                   AutoGenerateColumns="False"
                   IsReadOnly="True"
                   CanUserAddRows="False"
@@ -72,21 +95,19 @@
                   ClipboardCopyMode="IncludeHeader"
                   GridLinesVisibility="All"
                   HeadersVisibility="All"
-                  Background="{DynamicResource BgPrimaryBrush}"
-                  Foreground="{DynamicResource TextPrimaryBrush}"
-                  RowBackground="{DynamicResource BgPrimaryBrush}"
-                  AlternatingRowBackground="{DynamicResource BgSecondaryBrush}"
-                  HorizontalGridLinesBrush="{DynamicResource BorderSubtleBrush}"
-                  VerticalGridLinesBrush="{DynamicResource BorderSubtleBrush}"
-                  BorderThickness="0"
-                  FontFamily="Consolas"
-                  FontSize="12.5"
+                  RowHeaderWidth="48"
+                  LoadingRow="OnLoadingRow"
                   PreviewMouseWheel="OnGridPreviewMouseWheel"
+                  PreviewKeyDown="OnGridPreviewKeyDown"
                   SelectedCellsChanged="OnGridSelectedCellsChanged">
             <DataGrid.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Copy Cell" Click="OnCopyCellClick"/>
                     <MenuItem Header="Copy Row" Click="OnCopyRowClick"/>
+                    <Separator/>
+                    <MenuItem Header="Toggle Highlight Cell(s) (Ctrl+H)" Click="OnToggleHighlightCellsClick"/>
+                    <MenuItem Header="Toggle Highlight Row(s)" Click="OnToggleHighlightRowsClick"/>
+                    <MenuItem Header="Clear Sheet Highlights" Click="OnClearHighlightsClick"/>
                 </ContextMenu>
             </DataGrid.ContextMenu>
         </DataGrid>

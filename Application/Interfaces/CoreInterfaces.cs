@@ -36,6 +36,11 @@ public interface IXlsxWorkbookReader
     Task<XlsxWorkbookData> ReadAsync(string filePath, CancellationToken cancellationToken = default);
 }
 
+public interface IDocxDocumentReader
+{
+    Task<DocxDocumentData> ReadAsync(string filePath, CancellationToken cancellationToken = default);
+}
+
 public interface IMarkdownParser
 {
     MarkdownDocument Parse(string markdown);
@@ -107,6 +112,9 @@ public interface IAppDataStore
 
     CsvHighlightData GetCsvHighlights(string filePath);
     void SaveCsvHighlights(string filePath, CsvHighlightData data);
+
+    CsvHighlightData GetXlsxHighlights(string filePath, string sheetName);
+    void SaveXlsxHighlights(string filePath, string sheetName, CsvHighlightData data);
 
     MarkdownHighlightData GetMarkdownHighlights(string filePath);
     void SaveMarkdownHighlights(string filePath, MarkdownHighlightData data);
