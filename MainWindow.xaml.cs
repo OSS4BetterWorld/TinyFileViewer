@@ -395,6 +395,34 @@ public partial class MainWindow : Window
         }
     }
 
+    private async Task CloseAllTabsAsync()
+    {
+        if (_tabs.Count == 0) return;
+
+        foreach (var tab in _tabs.ToList())
+        {
+            if (tab.ViewerControl is IEditableDocumentControl editable && editable.HasUnsavedChanges)
+            {
+                ActivateTab(tab);
+                if (!await editable.ConfirmDiscardOrSaveAsync())
+                {
+                    RenderTabStrip();
+                    return;
+                }
+            }
+
+            _tabs.Remove(tab);
+            if (_activeTab == tab)
+            {
+                grid_tab_content.Children.Clear();
+                _activeTab = null;
+            }
+            tab.Source?.Dispose();
+        }
+
+        ShowHome();
+    }
+
     private void RenderTabStrip()
     {
         sp_document_tabs.Children.Clear();
@@ -484,6 +512,30 @@ public partial class MainWindow : Window
 
     private void OnHomeClick(object sender, RoutedEventArgs e) => ShowHome();
 
+    private void OnPinAllTabsClick(object sender, RoutedEventArgs e) => PinAllTabsToActiveGroup();
+
+    private void PinAllTabsToActiveGroup()
+    {
+        if (_tabs.Count == 0) return;
+
+        string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+        if (groupId is null)
+        {
+            lbl_status_message.Text = "No group available to pin documents";
+            return;
+        }
+
+        foreach (var tab in _tabs)
+        {
+            _appDataStore.PinFileToGroup(groupId, tab.FilePath);
+        }
+
+        ctrl_doc_center.Refresh();
+        lbl_status_message.Text = $"Pinned {_tabs.Count} document(s)";
+    }
+
+    private async void OnCloseAllTabsClick(object sender, RoutedEventArgs e) => await CloseAllTabsAsync();
+
     private async void OnEditModeButtonClick(object sender, RoutedEventArgs e)
     {
         if (_showingHome || _activeTab?.ViewerControl is not IEditableDocumentControl editable)
@@ -502,6 +554,15 @@ public partial class MainWindow : Window
 
     private async void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.W &&
+            Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
+            Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            e.Handled = true;
+            await CloseAllTabsAsync();
+            return;
+        }
+
         if (_showingHome)
         {
             return;

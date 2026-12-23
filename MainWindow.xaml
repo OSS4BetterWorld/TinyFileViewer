@@ -72,9 +72,28 @@
                 BorderThickness="0,0,0,1"
                 Padding="8,4"
                 Visibility="Collapsed">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="sp_document_tabs" Orientation="Horizontal"/>
-            </ScrollViewer>
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                    <Button x:Name="btn_pin_all_tabs"
+                            Content="Pin All"
+                            Style="{StaticResource sc_btn}"
+                            Tag="sc_btn"
+                            Padding="10,4,10,4"
+                            ToolTip="Pin all open documents to the selected Document Center group"
+                            Click="OnPinAllTabsClick"/>
+                    <Button x:Name="btn_close_all_tabs"
+                            Content="Close All"
+                            Style="{StaticResource sc_btn}"
+                            Tag="sc_btn"
+                            Padding="10,4,10,4"
+                            Margin="6,0,0,0"
+                            ToolTip="Close all open documents (Ctrl+Shift+W)"
+                            Click="OnCloseAllTabsClick"/>
+                </StackPanel>
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="sp_document_tabs" Orientation="Horizontal"/>
+                </ScrollViewer>
+            </DockPanel>
         </Border>
 
         <!-- Viewer Content Host -->
