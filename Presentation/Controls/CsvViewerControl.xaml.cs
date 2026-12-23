@@ -418,28 +418,11 @@ public partial class CsvViewerControl : UserControl, IEditableDocumentControl
         StatusChanged?.Invoke(this, $"Selected {dg_csv_virtual.SelectedCells.Count:N0} cell(s) | Row Cache: {stats.CachedPages}/{stats.Capacity} ({stats.HitRate:P0} hit)");
     }
 
-    private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject
-    {
-        DependencyObject? current = child;
-        while (current is not null)
-        {
-            if (current is T match) return match;
-            current = VisualTreeHelper.GetParent(current);
-        }
-        return null;
-    }
+    private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject =>
+        VisualTreeSearch.FindVisualParent<T>(child);
 
-    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
-    {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is T match) return match;
-            var nested = FindVisualChild<T>(child);
-            if (nested is not null) return nested;
-        }
-        return null;
-    }
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject =>
+        VisualTreeSearch.FindVisualChild<T>(parent);
 
     private static string TruncatePreview(string value)
     {

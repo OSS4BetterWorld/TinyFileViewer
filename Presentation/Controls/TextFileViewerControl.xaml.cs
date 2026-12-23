@@ -756,12 +756,14 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         if (_isEditMode || !ClickToCopyEnabled || _clipboard is null) return;
         if (e.OriginalSource is not DependencyObject dep) return;
 
+        
         var item = FindVisualParent<ListBoxItem>(dep);
         if (item?.DataContext is TextLine line)
         {
             _clipboard.SetText(line.Text);
             StatusChanged?.Invoke(this, $"Copied line {line.LineNumber:N0}");
         }
+        
     }
 
     private void OnLineItemLoaded(object sender, RoutedEventArgs e)
@@ -1123,26 +1125,9 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         StatusChanged?.Invoke(this, $"Selected {lst_text_virtual.SelectedItems.Count:N0} line(s) | Cache: {stats.CachedPages}/{stats.Capacity} pages ({stats.HitRate:P0} hit)");
     }
 
-    private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject
-    {
-        DependencyObject? current = child;
-        while (current is not null)
-        {
-            if (current is T match) return match;
-            current = VisualTreeHelper.GetParent(current);
-        }
-        return null;
-    }
+    private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject =>
+        VisualTreeSearch.FindVisualParent<T>(child);
 
-    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
-    {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is T match) return match;
-            var nested = FindVisualChild<T>(child);
-            if (nested is not null) return nested;
-        }
-        return null;
-    }
+    private static T? FindVisualChild<T>(DependencyObject parent) where T : DependencyObject =>
+        VisualTreeSearch.FindVisualChild<T>(parent);
 }
