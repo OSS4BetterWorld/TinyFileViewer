@@ -279,6 +279,25 @@ public sealed class JsonAppDataStore : IAppDataStore
         if (updated) Save();
     }
 
+    public void SetPinnedGroupSortMode(string groupId, PinnedSortMode sortMode)
+        => SetPinnedGroupSortMode(GetActiveWorkspace().Id, groupId, sortMode);
+
+    public void SetPinnedGroupSortMode(string workspaceId, string groupId, PinnedSortMode sortMode)
+    {
+        bool updated = false;
+        lock (_sync)
+        {
+            var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+            var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+            if (group is not null && group.SortMode != sortMode)
+            {
+                group.SortMode = sortMode;
+                updated = true;
+            }
+        }
+        if (updated) Save();
+    }
+
     public PinnedDocumentGroup? SharePinnedGroup(string sourceWorkspaceId, string groupId, string targetWorkspaceId)
     {
         if (string.IsNullOrWhiteSpace(sourceWorkspaceId) ||

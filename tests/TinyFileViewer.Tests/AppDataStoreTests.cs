@@ -504,4 +504,21 @@ public sealed class AppDataStoreTests : IDisposable
         Assert.Null(store.GetFileHighlightColor(emptyPath, group.Id));
         Assert.Null(store.GetPinnedFileHighlightColor(ws.Id, group.Id, emptyPath));
     }
+
+    [Fact]
+    public void SetPinnedGroupSortMode_PersistsAcrossReload()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+
+        var group = store.CreatePinnedGroup("Sorted Group");
+        store.SetPinnedGroupSortMode(group.Id, PinnedSortMode.TypeAsc);
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+
+        var persisted = reloaded.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == group.Id);
+        Assert.NotNull(persisted);
+        Assert.Equal(PinnedSortMode.TypeAsc, persisted.SortMode);
+    }
 }

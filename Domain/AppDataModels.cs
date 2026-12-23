@@ -5,12 +5,20 @@ public sealed record RecentDocumentEntry(
     FileKind Kind,
     DateTimeOffset LastOpenedUtc);
 
+public enum PinnedSortMode
+{
+    Default = 0,
+    TypeAsc = 1,
+    TypeDesc = 2
+}
+
 public sealed class PinnedDocumentGroup
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Pinned Group";
     public bool IsPublic { get; set; }
     public string? SharedFromGroupId { get; set; }
+    public PinnedSortMode SortMode { get; set; } = PinnedSortMode.Default;
     public List<string> FilePaths { get; set; } = [];
     public Dictionary<string, string> FileHighlightColors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

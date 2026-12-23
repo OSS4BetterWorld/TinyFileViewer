@@ -118,26 +118,42 @@
                         <StackPanel x:Name="sp_group_tabs" Orientation="Horizontal"/>
                     </ScrollViewer>
 
-                    <!-- Add New Group Row -->
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,10">
-                        <TextBox x:Name="txt_new_group_name"
-                                 Width="180"
-                                 Style="{StaticResource sc_input}"
-                                 Tag="sc_input"
-                                 ToolTip="New group name"/>
-                        <Button x:Name="btn_dc_add_group"
-                                Content="+ New Group"
-                                Style="{StaticResource sc_btn}"
-                                Tag="sc_btn"
-                                Margin="6,0,0,0"
-                                Click="OnAddGroupClick"/>
-                        <Button x:Name="btn_dc_pin_file"
-                                Content="+ Pin File to Group"
-                                Style="{StaticResource sc_btn}"
-                                Tag="sc_btn"
-                                Margin="6,0,0,0"
-                                Click="OnPinFileBrowseClick"/>
-                    </StackPanel>
+                    <!-- Add New Group & Sort Row -->
+                    <DockPanel Grid.Row="2" Margin="0,0,0,10" LastChildFill="False">
+                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                            <TextBox x:Name="txt_new_group_name"
+                                     Width="180"
+                                     Style="{StaticResource sc_input}"
+                                     Tag="sc_input"
+                                     ToolTip="New group name"/>
+                            <Button x:Name="btn_dc_add_group"
+                                    Content="+ New Group"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Margin="6,0,0,0"
+                                    Click="OnAddGroupClick"/>
+                            <Button x:Name="btn_dc_pin_file"
+                                    Content="+ Pin File to Group"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Margin="6,0,0,0"
+                                    Click="OnPinFileBrowseClick"/>
+                        </StackPanel>
+
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Sort:"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,6,0"/>
+                            <ComboBox x:Name="cmb_dc_pinned_sort"
+                                      Width="128"
+                                      Style="{StaticResource sc_combo}"
+                                      Tag="sc_combo"
+                                      ToolTip="Sort pinned documents"
+                                      SelectionChanged="OnPinnedSortSelectionChanged"/>
+                        </StackPanel>
+                    </DockPanel>
 
                     <!-- Multi-Select Action Bar -->
                     <Border x:Name="bar_dc_pinned_multiselect"

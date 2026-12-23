@@ -6,17 +6,24 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Microsoft.Win32;
 using TinyFileViewer.Application.Interfaces;
+using TinyFileViewer.Application.Services;
 using TinyFileViewer.Domain;
 
 namespace TinyFileViewer.Presentation.Controls;
 
 public partial class DocumentCenterControl : UserControl
 {
+    private sealed record SortOptionItem(PinnedSortMode Mode, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private IAppDataStore? _appData;
     private IFileTypeDetector? _fileTypeDetector;
     private string? _activeGroupId;
     private string? _renamingGroupId;
     private bool _isHandlingRenameCommit;
+    private bool _isSyncingSortCombo;
     private Popup? _activeColorPickerPopup;
     private Popup? _activeShareGroupPopup;
     private readonly HashSet<string> _selectedPinnedPaths = new(StringComparer.OrdinalIgnoreCase);
@@ -33,6 +40,42 @@ public partial class DocumentCenterControl : UserControl
     public DocumentCenterControl()
     {
         InitializeComponent();
+        InitializeSortSelector();
+    }
+
+    private void InitializeSortSelector()
+    {
+        _isSyncingSortCombo = true;
+        try
+        {
+            cmb_dc_pinned_sort.ItemsSource = new[]
+            {
+                new SortOptionItem(PinnedSortMode.Default, "Default"),
+                new SortOptionItem(PinnedSortMode.TypeAsc, "Type (A → Z)"),
+                new SortOptionItem(PinnedSortMode.TypeDesc, "Type (Z → A)")
+            };
+            cmb_dc_pinned_sort.SelectedIndex = 0;
+        }
+        finally
+        {
+            _isSyncingSortCombo = false;
+        }
+    }
+
+    private void SyncSortSelector(PinnedSortMode mode)
+    {
+        _isSyncingSortCombo = true;
+        try
+        {
+            if (cmb_dc_pinned_sort.ItemsSource is IEnumerable<SortOptionItem> items)
+            {
+                cmb_dc_pinned_sort.SelectedItem = items.FirstOrDefault(i => i.Mode == mode) ?? items.FirstOrDefault();
+            }
+        }
+        finally
+        {
+            _isSyncingSortCombo = false;
+        }
     }
 
     public void Initialize(IAppDataStore appData, IFileTypeDetector fileTypeDetector)
@@ -325,12 +368,14 @@ public partial class DocumentCenterControl : UserControl
         var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
         if (group is null) return;
 
+        SyncSortSelector(group.SortMode);
+
         string filter = txt_dc_filter.Text.Trim();
-        var files = group.FilePaths
+        var filtered = group.FilePaths
             .Where(p => string.IsNullOrEmpty(filter) ||
                         Path.GetFileName(p).Contains(filter, StringComparison.OrdinalIgnoreCase) ||
-                        p.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+                        p.Contains(filter, StringComparison.OrdinalIgnoreCase));
+        var files = PinnedDocumentSorter.Sort(filtered, group.SortMode, _fileTypeDetector).ToList();
 
         _visiblePinnedPaths = files;
         _selectedPinnedPaths.IntersectWith(group.FilePaths);
@@ -1239,13 +1284,24 @@ public partial class DocumentCenterControl : UserControl
         StatusChanged?.Invoke(this, "Deleted pinned group");
     }
 
+    private void OnPinnedSortSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isSyncingSortCombo || _appData is null || _activeGroupId is null) return;
+        if (cmb_dc_pinned_sort.SelectedItem is not SortOptionItem option) return;
+
+        _appData.SetPinnedGroupSortMode(_activeGroupId, option.Mode);
+        RenderPinnedFiles();
+        StatusChanged?.Invoke(this, $"Sorted pinned group by {option.Label}");
+    }
+
     private void OnOpenGroupAsTabsClick(object sender, RoutedEventArgs e)
     {
         if (_appData is null || _activeGroupId is null) return;
         var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
         if (group is null || group.FilePaths.Count == 0) return;
 
-        OpenMultipleFilesRequested?.Invoke(this, group.FilePaths.ToList());
+        var sorted = PinnedDocumentSorter.Sort(group.FilePaths, group.SortMode, _fileTypeDetector);
+        OpenMultipleFilesRequested?.Invoke(this, sorted.ToList());
     }
 
     private void OnPinFileBrowseClick(object sender, RoutedEventArgs e)
