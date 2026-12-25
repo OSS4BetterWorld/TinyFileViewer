@@ -51,6 +51,7 @@ public partial class MainWindow : Window
     private readonly ImageCacheService _imageCache = new(16);
     private readonly IThemeManager _themeManager = new ThemeManager();
     private readonly IAppDataStore _appDataStore = new JsonAppDataStore();
+    private readonly TextSyncCoordinator _textSyncCoordinator = new();
 
     private readonly List<DocumentTab> _tabs = [];
     private DocumentTab? _activeTab;
@@ -113,7 +114,7 @@ public partial class MainWindow : Window
     private void InitializeDocumentCenter()
     {
         ctrl_doc_center.Initialize(_appDataStore, _fileTypeDetector);
-        ctrl_doc_center.OpenFileRequested += async (_, path) => await OpenFileAsync(path);
+        ctrl_doc_center.OpenFileRequested += async (_, e) => await OpenFileAsync(e.FilePath, e.ActivateTab);
         ctrl_doc_center.OpenMultipleFilesRequested += async (_, paths) =>
         {
             foreach (string path in paths)
@@ -285,7 +286,7 @@ public partial class MainWindow : Window
         ActivateTab(tab);
     }
 
-    public async Task OpenFileAsync(string filePath)
+    public async Task OpenFileAsync(string filePath, bool activateTab = true)
     {
         if (!File.Exists(filePath))
         {
@@ -297,7 +298,14 @@ public partial class MainWindow : Window
         var existing = _tabs.FirstOrDefault(t => !t.IsCompare && string.Equals(t.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
         {
-            ActivateTab(existing);
+            if (activateTab)
+            {
+                ActivateTab(existing);
+            }
+            else
+            {
+                lbl_status_message.Text = $"Already open in tab: {Path.GetFileName(fullPath)}";
+            }
             return;
         }
 
@@ -446,6 +454,7 @@ public partial class MainWindow : Window
                         UpdateStatusMaxLineInfo(info);
                     }
                 };
+                textInfoViewer.CursorPositionChanged += (_, position) => OnTextTabCursorPositionChanged(tab, position);
             }
 
             if (viewerControl is IEditableDocumentControl editable)
@@ -475,7 +484,15 @@ public partial class MainWindow : Window
             _tabs.Add(tab);
             _appDataStore.RecordRecentDocument(fullPath, kind);
             ctrl_doc_center.Refresh();
-            ActivateTab(tab);
+            if (activateTab)
+            {
+                ActivateTab(tab);
+            }
+            else
+            {
+                RenderTabStrip();
+                lbl_status_message.Text = $"Opened in background: {Path.GetFileName(fullPath)}";
+            }
         }
         catch (Exception ex)
         {
@@ -518,6 +535,21 @@ public partial class MainWindow : Window
         UpdateStatusMaxLineInfo(tab.ViewerControl is TextFileViewerControl tv ? tv.MaxLineInfo : null);
         UpdateWindowTitleForTab(tab);
         SyncEditModeButton(tab);
+
+        if (_textSyncCoordinator.IsEnabled &&
+            _textSyncCoordinator.LastPosition is { } lastPos &&
+            tab.ViewerControl is TextFileViewerControl syncedViewer)
+        {
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Loaded,
+                () =>
+                {
+                    if (_activeTab == tab && _textSyncCoordinator.IsEnabled)
+                    {
+                        syncedViewer.ApplySyncedCursorPosition(lastPos, scrollIntoView: true);
+                    }
+                });
+        }
 
         RenderTabStrip();
     }
@@ -1381,6 +1413,51 @@ public partial class MainWindow : Window
 
         _bypassClosePrompt = true;
         Close();
+    }
+
+    private void OnTextSyncToggled(object sender, RoutedEventArgs e)
+    {
+        bool enabled = btn_text_sync.IsChecked == true;
+        _textSyncCoordinator.IsEnabled = enabled;
+        btn_text_sync.Content = enabled ? "Text Sync: ON" : "Text Sync: OFF";
+
+        if (enabled && !_showingHome && _activeTab is { ViewerControl: TextFileViewerControl activeViewer })
+        {
+            var pos = activeViewer.GetCurrentCursorPosition();
+            if (pos.HasValue)
+            {
+                OnTextTabCursorPositionChanged(_activeTab, pos.Value);
+            }
+        }
+        else if (!enabled)
+        {
+            _textSyncCoordinator.ClearLastPosition();
+        }
+
+        lbl_status_message.Text = enabled
+            ? "Text Sync ON: cursor position synced across text tabs"
+            : "Text Sync OFF";
+    }
+
+    private void OnTextTabCursorPositionChanged(DocumentTab sourceTab, TextCursorPosition position)
+    {
+        if (!_textSyncCoordinator.IsEnabled)
+        {
+            return;
+        }
+
+        var textTabs = _tabs.Where(t => !t.IsCompare && t.ViewerControl is TextFileViewerControl);
+        _textSyncCoordinator.TryBroadcast(
+            sourceTab,
+            position,
+            textTabs,
+            (targetTab, pos) =>
+            {
+                if (targetTab.ViewerControl is TextFileViewerControl targetViewer)
+                {
+                    targetViewer.ApplySyncedCursorPosition(pos, scrollIntoView: !_showingHome && _activeTab == targetTab);
+                }
+            });
     }
 
     private void OnClickToCopyToggled(object sender, RoutedEventArgs e)

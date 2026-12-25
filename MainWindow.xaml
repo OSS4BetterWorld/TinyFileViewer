@@ -49,6 +49,15 @@
                                   ToolTip="Toggle Edit Mode for active document (Ctrl+E)"
                                   Click="OnEditModeButtonClick"/>
 
+                    <ToggleButton x:Name="btn_text_sync"
+                                  Content="Text Sync: OFF"
+                                  Style="{StaticResource sc_toggle_btn}"
+                                  Tag="sc_toggle_btn"
+                                  Margin="0,0,8,0"
+                                  ToolTip="When ON: sync cursor position across open text tabs (selected line in View Mode, caret position in Edit Mode)"
+                                  Checked="OnTextSyncToggled"
+                                  Unchecked="OnTextSyncToggled"/>
+
                     <ToggleButton x:Name="btn_click_to_copy"
                                   Content="Click to Copy: OFF"
                                   Style="{StaticResource sc_toggle_btn}"

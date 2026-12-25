@@ -11,6 +11,12 @@ using TinyFileViewer.Domain;
 
 namespace TinyFileViewer.Presentation.Controls;
 
+public sealed class OpenFileRequestEventArgs(string filePath, bool activateTab = true) : EventArgs
+{
+    public string FilePath { get; } = filePath;
+    public bool ActivateTab { get; } = activateTab;
+}
+
 public partial class DocumentCenterControl : UserControl
 {
     private sealed record SortOptionItem(PinnedSortMode Mode, string Label)
@@ -37,7 +43,7 @@ public partial class DocumentCenterControl : UserControl
     private string? _pointerDownCardPath;
     private IReadOnlySet<string>? _marqueeBaselineSelection;
 
-    public event EventHandler<string>? OpenFileRequested;
+    public event EventHandler<OpenFileRequestEventArgs>? OpenFileRequested;
     public event EventHandler<IReadOnlyList<string>>? OpenMultipleFilesRequested;
     public event EventHandler<(string LeftPath, string RightPath)>? CompareFilesRequested;
     public event EventHandler<IReadOnlyList<string>>? RenameFilesRequested;
@@ -173,8 +179,15 @@ public partial class DocumentCenterControl : UserControl
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(actions, Dock.Right);
 
-        var btnOpen = new Button { Content = "Open", Style = (Style)FindResource("sc_btn_primary"), Tag = "sc_btn_primary", Padding = new Thickness(8, 3, 8, 3) };
-        btnOpen.Click += (_, _) => OpenFileRequested?.Invoke(this, entry.FilePath);
+        var btnOpen = new Button
+        {
+            Content = "Open",
+            Style = (Style)FindResource("sc_btn_primary"),
+            Tag = "sc_btn_primary",
+            Padding = new Thickness(8, 3, 8, 3),
+            ToolTip = "Click to open • Shift+Click to open in background (stay in Document Center)"
+        };
+        btnOpen.Click += (_, _) => RequestOpenFile(entry.FilePath);
 
         var btnPin = new Button { Content = "Pin", Style = (Style)FindResource("sc_btn"), Tag = "sc_btn", Padding = new Thickness(8, 3, 8, 3), ToolTip = "Pin to active group" };
         btnPin.Click += (_, _) =>
@@ -244,6 +257,14 @@ public partial class DocumentCenterControl : UserControl
         recentMenu.Items.Add(renameRecentItem);
         border.ContextMenu = recentMenu;
 
+        border.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount >= 2 && !IsDescendantOfButton(e.OriginalSource as DependencyObject))
+            {
+                RequestOpenFile(entry.FilePath);
+                e.Handled = true;
+            }
+        };
         border.Child = dock;
         return border;
     }
@@ -445,7 +466,7 @@ public partial class DocumentCenterControl : UserControl
             Margin = new Thickness(0, 0, 0, 6),
             Tag = "sc_pinned_card",
             Cursor = Cursors.Hand,
-            ToolTip = "Click to select • Shift+Click for range • Ctrl+Click to toggle • Drag to select range • Double-click to open"
+            ToolTip = "Click to select • Shift+Click for range • Ctrl+Click to toggle • Drag to select range • Double-click to open (Shift+Double-click to stay in Document Center)"
         };
         ApplyPinnedCardVisualState(border, highlightColor, _pinnedSelection.IsSelected(filePath));
         _pinnedCardEntries.Add(new PinnedCardEntry(filePath, border, highlightColor));
@@ -485,8 +506,15 @@ public partial class DocumentCenterControl : UserControl
         };
         btnColor.Click += (_, _) => OpenHighlightColorPicker(btnColor, groupId, filePath, highlightHex);
 
-        var btnOpen = new Button { Content = "Open", Style = (Style)FindResource("sc_btn_primary"), Tag = "sc_btn_primary", Padding = new Thickness(8, 3, 8, 3) };
-        btnOpen.Click += (_, _) => OpenFileRequested?.Invoke(this, filePath);
+        var btnOpen = new Button
+        {
+            Content = "Open",
+            Style = (Style)FindResource("sc_btn_primary"),
+            Tag = "sc_btn_primary",
+            Padding = new Thickness(8, 3, 8, 3),
+            ToolTip = "Click to open • Shift+Click to open in background (stay in Document Center)"
+        };
+        btnOpen.Click += (_, _) => RequestOpenFile(filePath);
 
         var btnUnpin = new Button { Content = "Unpin", Style = (Style)FindResource("sc_btn"), Tag = "sc_btn", Padding = new Thickness(8, 3, 8, 3) };
         btnUnpin.Click += (_, _) =>
@@ -554,7 +582,7 @@ public partial class DocumentCenterControl : UserControl
         var menu = new ContextMenu();
 
         var openItem = new MenuItem { Header = "Open" };
-        openItem.Click += (_, _) => OpenFileRequested?.Invoke(this, filePath);
+        openItem.Click += (_, _) => RequestOpenFile(filePath, activateTab: true);
         menu.Items.Add(openItem);
 
         if (_pinnedSelection.Count > 1)
@@ -1192,6 +1220,14 @@ public partial class DocumentCenterControl : UserControl
     private void OnOpenSelectedPinnedClick(object sender, RoutedEventArgs e)
         => OpenSelectedPinnedFiles();
 
+    private static bool IsShiftHeld() => Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+
+    private void RequestOpenFile(string filePath, bool? activateTab = null)
+    {
+        bool shouldActivate = activateTab ?? !IsShiftHeld();
+        OpenFileRequested?.Invoke(this, new OpenFileRequestEventArgs(filePath, shouldActivate));
+    }
+
     private void OpenSelectedPinnedFiles()
     {
         var selected = GetOrderedSelectedPinnedPaths();
@@ -1315,9 +1351,10 @@ public partial class DocumentCenterControl : UserControl
         string? cardPath = FindCardPathFromSource(e.OriginalSource as DependencyObject);
         if (e.ClickCount >= 2 && cardPath is not null)
         {
+            bool activateTab = !IsShiftHeld();
             _pinnedSelection.SelectClick(_visiblePinnedPaths, cardPath, isShiftHeld: false, isCtrlHeld: false);
             RefreshPinnedCardVisuals();
-            OpenFileRequested?.Invoke(this, cardPath);
+            RequestOpenFile(cardPath, activateTab);
             e.Handled = true;
             return;
         }

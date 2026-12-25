@@ -76,6 +76,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private TextDocumentContent? _loadedDocument;
     private string _savedText = string.Empty;
     private int _lastGutterLineCount = -1;
+    private bool _isApplyingSyncedCursor;
 
     public static readonly DependencyProperty SyntaxContextProperty = DependencyProperty.Register(
         nameof(SyntaxContext),
@@ -115,6 +116,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     public event EventHandler<string>? EditorTextChanged;
     public event EventHandler<string>? AttentionConfigChanged;
     public event EventHandler<MaxLineLengthInfo?>? MaxLineInfoChanged;
+    public event EventHandler<TextCursorPosition>? CursorPositionChanged;
 
     public TextFileViewerControl()
     {
@@ -443,6 +445,13 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private void OnEditorSelectionChanged(object sender, RoutedEventArgs e)
     {
         UpdateEditorCaretStatus();
+        if (_isApplyingSyncedCursor || !_isEditMode || _loadedDocument is null) return;
+
+        int caret = txt_text_editor.CaretIndex;
+        int lineIdx = Math.Max(0, txt_text_editor.GetLineIndexFromCharacterIndex(caret));
+        int lineStart = txt_text_editor.GetCharacterIndexFromLineIndex(lineIdx);
+        int colIdx = lineStart >= 0 ? Math.Max(0, caret - lineStart) : 0;
+        CursorPositionChanged?.Invoke(this, new TextCursorPosition(lineIdx, colIdx, caret, FromEditMode: true));
     }
 
     private void OnEditorScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -1421,6 +1430,81 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         if (_source is null) return;
         var stats = _source.GetCacheStats();
         StatusChanged?.Invoke(this, $"Selected {lst_text_virtual.SelectedItems.Count:N0} line(s) | Cache: {stats.CachedPages}/{stats.Capacity} pages ({stats.HitRate:P0} hit)");
+
+        if (_isApplyingSyncedCursor || _isEditMode) return;
+        TextLine? activeLine = lst_text_virtual.SelectedItem as TextLine
+            ?? lst_text_virtual.SelectedItems.OfType<TextLine>().FirstOrDefault();
+        if (activeLine is not null)
+        {
+            CursorPositionChanged?.Invoke(
+                this,
+                new TextCursorPosition(Math.Max(0, activeLine.LineNumber - 1), 0, 0, FromEditMode: false));
+        }
+    }
+
+    public TextCursorPosition? GetCurrentCursorPosition()
+    {
+        if (_isEditMode)
+        {
+            if (_loadedDocument is null) return null;
+            int caret = txt_text_editor.CaretIndex;
+            int lineIdx = Math.Max(0, txt_text_editor.GetLineIndexFromCharacterIndex(caret));
+            int lineStart = txt_text_editor.GetCharacterIndexFromLineIndex(lineIdx);
+            int colIdx = lineStart >= 0 ? Math.Max(0, caret - lineStart) : 0;
+            return new TextCursorPosition(lineIdx, colIdx, caret, FromEditMode: true);
+        }
+
+        if (_source is null) return null;
+        TextLine? activeLine = lst_text_virtual.SelectedItem as TextLine
+            ?? lst_text_virtual.SelectedItems.OfType<TextLine>().FirstOrDefault();
+        if (activeLine is null) return null;
+        return new TextCursorPosition(Math.Max(0, activeLine.LineNumber - 1), 0, 0, FromEditMode: false);
+    }
+
+    public void ApplySyncedCursorPosition(TextCursorPosition position, bool scrollIntoView = true)
+    {
+        _isApplyingSyncedCursor = true;
+        try
+        {
+            if (_isEditMode)
+            {
+                int targetCaret = TextSyncCoordinator.ComputeTargetCaretIndex(
+                    txt_text_editor.Text,
+                    position.LineIndex,
+                    position.ColumnIndex);
+                txt_text_editor.Select(targetCaret, 0);
+                if (scrollIntoView)
+                {
+                    int targetLine = txt_text_editor.GetLineIndexFromCharacterIndex(targetCaret);
+                    if (targetLine >= 0)
+                    {
+                        txt_text_editor.ScrollToLine(targetLine);
+                    }
+                }
+                UpdateEditorCaretStatus();
+                return;
+            }
+
+            if (_source is null || _source.LineCount <= 0) return;
+            int targetLineIndex = TextSyncCoordinator.ComputeTargetLineIndex(_source.LineCount, position.LineIndex);
+            if (targetLineIndex < 0) return;
+
+            int targetOneBasedLine = targetLineIndex + 1;
+            int itemIndex = _currentLineList is not null
+                ? _currentLineList.IndexOfLineNumber(targetOneBasedLine)
+                : targetLineIndex;
+            if (itemIndex < 0 || itemIndex >= lst_text_virtual.Items.Count) return;
+
+            lst_text_virtual.SelectedIndex = itemIndex;
+            if (scrollIntoView)
+            {
+                lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[itemIndex]);
+            }
+        }
+        finally
+        {
+            _isApplyingSyncedCursor = false;
+        }
     }
 
     private static T? FindVisualParent<T>(DependencyObject child) where T : DependencyObject =>
