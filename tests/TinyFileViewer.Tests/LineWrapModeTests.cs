@@ -80,6 +80,47 @@ public class LineWrapModeTests
         });
     }
 
+    [Fact]
+    public void MultiFileCompareControl_ToggleWrapAndSelectRow_UpdatesLineComparePanel()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfResourcesLoaded();
+            var control = new MultiFileCompareControl();
+
+            Assert.Equal(TextWrapping.NoWrap, control.DiffTextWrapping);
+            Assert.Equal(TextTrimming.CharacterEllipsis, control.DiffTextTrimming);
+            Assert.False(control.IsLineComparePanelVisible);
+
+            Assert.True(control.ToggleLineWrap());
+            Assert.Equal(TextWrapping.Wrap, control.DiffTextWrapping);
+            Assert.Equal(TextTrimming.None, control.DiffTextTrimming);
+
+            var row = new TinyFileViewer.Domain.MultiDiffRow(
+                BaselineLineNumber: 10,
+                BaselineText: "base line",
+                Cells:
+                [
+                    new TinyFileViewer.Domain.MultiDiffCell(10, "base line", TinyFileViewer.Domain.DiffLineKind.Unchanged),
+                    new TinyFileViewer.Domain.MultiDiffCell(10, "modified line", TinyFileViewer.Domain.DiffLineKind.Modified),
+                    new TinyFileViewer.Domain.MultiDiffCell(10, "base line", TinyFileViewer.Domain.DiffLineKind.Unchanged)
+                ],
+                HasAnyDiff: true,
+                HunkIndex: 0);
+
+            control.SelectMultiRowForLineCompare(row, ["C:\\a\\base.txt", "C:\\b\\v2.txt", "C:\\c\\v3.txt"]);
+
+            Assert.True(control.IsLineComparePanelVisible);
+            Assert.Equal(3, control.MultiLineCompareRows.Count);
+            Assert.Equal("base line", control.MultiLineCompareRows[0].Text);
+            Assert.Equal("modified line", control.MultiLineCompareRows[1].Text);
+            Assert.Equal("base line", control.MultiLineCompareRows[2].Text);
+
+            control.SelectMultiRowForLineCompare(null);
+            Assert.False(control.IsLineComparePanelVisible);
+        });
+    }
+
     private static void EnsureWpfResourcesLoaded()
     {
         System.Windows.Application.ResourceAssembly ??= typeof(FileCompareControl).Assembly;

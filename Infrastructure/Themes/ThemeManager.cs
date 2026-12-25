@@ -47,7 +47,7 @@ public sealed class ThemeManager : IThemeManager
         {
             dict = new ResourceDictionary
             {
-                Source = new Uri($"pack://application:,,,/{target.SourceUriOrPath}", UriKind.Absolute)
+                Source = new Uri($"pack://application:,,,/TinyFileViewer;component/{target.SourceUriOrPath}", UriKind.Absolute)
             };
         }
         else

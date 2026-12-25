@@ -33,7 +33,16 @@ public partial class MultiFileCompareControl : UserControl, IDocumentViewerContr
         public required MultiCellVm[] Cells { get; init; }
         public required int HunkIndex { get; init; }
         public required bool HasAnyDiff { get; init; }
+        public required MultiDiffRow SourceRow { get; init; }
     }
+
+    public sealed record MultiLineCompareRowVm(
+        string FileAndLineLabel,
+        string FullFilePath,
+        string Text,
+        Brush Bg,
+        Brush Fg,
+        Brush HeaderFg);
 
     public sealed class MultiColumnLayout : INotifyPropertyChanged
     {
@@ -72,11 +81,36 @@ public partial class MultiFileCompareControl : UserControl, IDocumentViewerContr
     private string _baselinePath = string.Empty;
     private string _modeLabel = "All Open";
     private MultiTextDiffResult? _lastTextDiff;
+    private MultiDiffRow? _selectedMultiRow;
     private IReadOnlyList<MultiBinaryEntry>? _lastBinaryEntries;
     private List<MultiRowVm> _displayedRows = [];
     private List<int> _displayedHunkFirstIndices = [];
     private int _currentHunkCursor = -1;
     private bool _isUpdatingBaseline;
+
+    public static readonly DependencyProperty DiffTextWrappingProperty = DependencyProperty.Register(
+        nameof(DiffTextWrapping),
+        typeof(TextWrapping),
+        typeof(MultiFileCompareControl),
+        new PropertyMetadata(TextWrapping.NoWrap));
+
+    public static readonly DependencyProperty DiffTextTrimmingProperty = DependencyProperty.Register(
+        nameof(DiffTextTrimming),
+        typeof(TextTrimming),
+        typeof(MultiFileCompareControl),
+        new PropertyMetadata(TextTrimming.CharacterEllipsis));
+
+    public TextWrapping DiffTextWrapping
+    {
+        get => (TextWrapping)GetValue(DiffTextWrappingProperty);
+        set => SetValue(DiffTextWrappingProperty, value);
+    }
+
+    public TextTrimming DiffTextTrimming
+    {
+        get => (TextTrimming)GetValue(DiffTextTrimmingProperty);
+        set => SetValue(DiffTextTrimmingProperty, value);
+    }
 
     public bool ClickToCopyEnabled { get; set; }
     public event EventHandler<string>? StatusChanged;
@@ -120,6 +154,10 @@ public partial class MultiFileCompareControl : UserControl, IDocumentViewerContr
         {
             RenderSummaryChipsForText(_lastTextDiff);
             RenderTextDiff(_lastTextDiff);
+            if (_selectedMultiRow is not null)
+            {
+                UpdateMultiLineComparePanel(_selectedMultiRow);
+            }
         }
         else if (_lastBinaryEntries is not null)
         {
@@ -349,13 +387,15 @@ public partial class MultiFileCompareControl : UserControl, IDocumentViewerContr
             {
                 Cells = cellsVm,
                 HunkIndex = row.HunkIndex,
-                HasAnyDiff = row.HasAnyDiff
+                HasAnyDiff = row.HasAnyDiff,
+                SourceRow = row
             });
         }
 
         _displayedRows = rowsVm;
         _displayedHunkFirstIndices = hunkFirstIndices;
         lst_multi_compare_rows.ItemsSource = _displayedRows;
+        UpdateMultiLineComparePanel(null);
 
         bool hasHunks = _displayedHunkFirstIndices.Count > 0;
         btn_multi_prev_diff.IsEnabled = hasHunks;
@@ -402,7 +442,8 @@ public partial class MultiFileCompareControl : UserControl, IDocumentViewerContr
             var lineText = new FrameworkElementFactory(typeof(TextBlock));
             lineText.SetValue(TextBlock.FontFamilyProperty, mono);
             lineText.SetValue(TextBlock.FontSizeProperty, 12.0);
-            lineText.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+            lineText.SetBinding(TextBlock.TextWrappingProperty, new Binding(nameof(DiffTextWrapping)) { Source = this });
+            lineText.SetBinding(TextBlock.TextTrimmingProperty, new Binding(nameof(DiffTextTrimming)) { Source = this });
             lineText.SetBinding(TextBlock.TextProperty, new Binding($"Cells[{f}].Text"));
             lineText.SetBinding(TextBlock.ForegroundProperty, new Binding($"Cells[{f}].Fg"));
             contentBorder.AppendChild(lineText);
@@ -725,6 +766,172 @@ public partial class MultiFileCompareControl : UserControl, IDocumentViewerContr
         panel_multi_compare_text.Visibility = visiblePanel == panel_multi_compare_text ? Visibility.Visible : Visibility.Collapsed;
         panel_multi_compare_images.Visibility = visiblePanel == panel_multi_compare_images ? Visibility.Visible : Visibility.Collapsed;
         panel_multi_compare_binary.Visibility = visiblePanel == panel_multi_compare_binary ? Visibility.Visible : Visibility.Collapsed;
+
+        if (visiblePanel != panel_multi_compare_text)
+        {
+            UpdateMultiLineComparePanel(null);
+        }
+    }
+
+    public bool IsLineComparePanelVisible => panel_multi_line_compare.Visibility == Visibility.Visible;
+    public IReadOnlyList<MultiLineCompareRowVm> MultiLineCompareRows =>
+        ic_multi_line_compare_rows.ItemsSource as IReadOnlyList<MultiLineCompareRowVm> ?? [];
+
+    public bool ToggleLineWrap()
+    {
+        bool next = DiffTextWrapping != TextWrapping.Wrap;
+        SetLineWrap(next);
+        return next;
+    }
+
+    public void SetLineWrap(bool wrap)
+    {
+        DiffTextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        DiffTextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+
+        if (sv_multi_line_compare is not null)
+        {
+            sv_multi_line_compare.HorizontalScrollBarVisibility =
+                wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        }
+
+        if (btn_multi_compare_wrap is not null && btn_multi_compare_wrap.IsChecked != wrap)
+        {
+            btn_multi_compare_wrap.IsChecked = wrap;
+        }
+
+        StatusChanged?.Invoke(this, wrap ? "Word Wrap: ON" : "Word Wrap: OFF");
+    }
+
+    public void SelectMultiRowForLineCompare(MultiDiffRow? row, IReadOnlyList<string>? overrideFilePaths = null)
+    {
+        if (overrideFilePaths is not null)
+        {
+            _filePaths.Clear();
+            _filePaths.AddRange(overrideFilePaths);
+        }
+        UpdateMultiLineComparePanel(row);
+    }
+
+    private void OnMultiWrapChanged(object sender, RoutedEventArgs e)
+    {
+        SetLineWrap(btn_multi_compare_wrap.IsChecked == true);
+    }
+
+    private void OnMultiLineComparePanelToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (panel_multi_line_compare is null || splitter_multi_line_compare is null) return;
+
+        if (btn_multi_compare_line_panel.IsChecked == true)
+        {
+            UpdateMultiLineComparePanelFromCurrentSelection();
+        }
+        else
+        {
+            panel_multi_line_compare.Visibility = Visibility.Collapsed;
+            splitter_multi_line_compare.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnCloseMultiLineComparePanelClick(object sender, RoutedEventArgs e)
+    {
+        btn_multi_compare_line_panel.IsChecked = false;
+    }
+
+    private void OnMultiRowsSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateMultiLineComparePanelFromCurrentSelection();
+    }
+
+    private void UpdateMultiLineComparePanelFromCurrentSelection()
+    {
+        MultiDiffRow? selected = (lst_multi_compare_rows.SelectedItem as MultiRowVm)?.SourceRow;
+        UpdateMultiLineComparePanel(selected);
+    }
+
+    private void UpdateMultiLineComparePanel(MultiDiffRow? row)
+    {
+        _selectedMultiRow = row;
+        bool shouldShow = row is not null && btn_multi_compare_line_panel.IsChecked == true;
+
+        panel_multi_line_compare.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
+        splitter_multi_line_compare.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
+
+        if (row is null)
+        {
+            lbl_multi_line_compare_meta.Text = "Select a row";
+            ic_multi_line_compare_rows.ItemsSource = Array.Empty<MultiLineCompareRowVm>();
+            return;
+        }
+
+        Brush addedBg = GetBrush("DiffAddedBgBrush", Brushes.DarkGreen);
+        Brush removedBg = GetBrush("DiffRemovedBgBrush", Brushes.DarkRed);
+        Brush modifiedBg = GetBrush("DiffModifiedBgBrush", Brushes.DarkGoldenrod);
+        Brush placeholderBg = GetBrush("DiffPlaceholderBgBrush", Brushes.Transparent);
+        Brush addedFg = GetBrush("DiffAddedFgBrush", Brushes.LightGreen);
+        Brush removedFg = GetBrush("DiffRemovedFgBrush", Brushes.LightCoral);
+        Brush modifiedFg = GetBrush("DiffModifiedFgBrush", Brushes.Gold);
+        Brush primaryFg = GetBrush("TextPrimaryBrush", Brushes.White);
+        Brush accentFg = GetBrush("AccentBrush", Brushes.CornflowerBlue);
+        Brush secondaryFg = GetBrush("TextSecondaryBrush", Brushes.LightGray);
+
+        int fileCount = Math.Min(row.Cells.Count, _filePaths.Count);
+        int diffFiles = 0;
+        var items = new List<MultiLineCompareRowVm>(fileCount);
+
+        for (int f = 0; f < fileCount; f++)
+        {
+            MultiDiffCell cell = row.Cells[f];
+            string path = _filePaths[f];
+            string fileName = Path.GetFileName(path);
+            string lineTag = cell.LineNumber is int ln ? $"L{ln}" : "—";
+            string label = f == 0 ? $"★ {fileName} ({lineTag})" : $"{fileName} ({lineTag})";
+
+            bool isEmptyPlaceholder = row.HasAnyDiff && cell.LineNumber is null && cell.Text is null;
+            Brush bg = Brushes.Transparent;
+            Brush fg = primaryFg;
+
+            if (f > 0)
+            {
+                if (cell.Kind != DiffLineKind.Unchanged) diffFiles++;
+                switch (cell.Kind)
+                {
+                    case DiffLineKind.Added:
+                        bg = addedBg;
+                        fg = addedFg;
+                        break;
+                    case DiffLineKind.Removed:
+                        bg = removedBg;
+                        fg = removedFg;
+                        break;
+                    case DiffLineKind.Modified:
+                        bg = modifiedBg;
+                        fg = modifiedFg;
+                        break;
+                    default:
+                        if (isEmptyPlaceholder) bg = placeholderBg;
+                        break;
+                }
+            }
+            else if (isEmptyPlaceholder)
+            {
+                bg = placeholderBg;
+            }
+
+            items.Add(new MultiLineCompareRowVm(
+                FileAndLineLabel: label,
+                FullFilePath: path,
+                Text: cell.Text ?? string.Empty,
+                Bg: bg,
+                Fg: fg,
+                HeaderFg: f == 0 ? accentFg : secondaryFg));
+        }
+
+        lbl_multi_line_compare_meta.Text = row.HasAnyDiff
+            ? $"{fileCount} files  |  {diffFiles} differing"
+            : $"Identical across {fileCount} files";
+
+        ic_multi_line_compare_rows.ItemsSource = items;
     }
 
     private Brush GetBrush(string key, Brush fallback) =>

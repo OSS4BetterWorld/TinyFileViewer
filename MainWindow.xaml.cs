@@ -1381,6 +1381,12 @@ public partial class MainWindow : Window
                 wrapCompareViewer.ToggleLineWrap();
                 return;
             }
+            if (_activeTab?.ViewerControl is MultiFileCompareControl wrapMultiCompareViewer)
+            {
+                e.Handled = true;
+                wrapMultiCompareViewer.ToggleLineWrap();
+                return;
+            }
         }
 
         if (_activeTab?.ViewerControl is FileCompareControl compareViewer && e.Key == Key.F7)

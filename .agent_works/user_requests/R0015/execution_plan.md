@@ -1,28 +1,16 @@
 # R0015 - Execution Plan
 
-## Task 1: Fix Workspace Dropdown Name Update (`WorkspacePickerControl`)
-- Introduce a lightweight immutable `WorkspaceOption(string Id, string Name)` projection for `cmb_workspace_selector.ItemsSource` in `WorkspacePickerControl.Refresh()` so every refresh provides new item instances and forces WPF `ComboBox` (`SelectionBoxItem` and dropdown items) to display the updated workspace name immediately after creation/rename.
-- Ensure `cmb_workspace_selector.SelectedValue = activeWorkspace.Id` selects the matching item cleanly.
+1. **Multi-File Compare XAML (`Presentation/Controls/MultiFileCompareControl.xaml`)**
+   - Add `btn_multi_compare_wrap` (`Wrap`) and `btn_multi_compare_line_panel` (`Line Compare`, `IsChecked="True"`) to `tb_multi_compare_options`.
+   - Add `SelectionChanged="OnMultiRowsSelectionChanged"` to `lst_multi_compare_rows`.
+   - Split Row 3 into `grid_multi_compare_body` (Row 0), `splitter_multi_line_compare` (Row 1), and `panel_multi_line_compare` (Row 2) with `sv_multi_line_compare` and `ic_multi_line_compare_rows` displaying one row per file.
 
-## Task 2: Domain & Persistence Support for Public & Shared Pinned Groups
-- Update `PinnedDocumentGroup` in `Domain/AppDataModels.cs`:
-  - Add `bool IsPublic` (default `false`).
-  - Add `string? SharedFromGroupId` (tracks source group ID on shared copies).
-- Update `IAppDataStore` and `JsonAppDataStore`:
-  - Update `SharePinnedGroup(sourceWorkspaceId, groupId, targetWorkspaceId)` to set `SharedFromGroupId = sourceGroup.Id` on newly created copies, and if target workspace already has a copy with `SharedFromGroupId == sourceGroup.Id`, update it (or avoid duplicate copies) and return it.
-  - Add `SharePinnedGroupToAll(string sourceWorkspaceId, string groupId)` which sets `sourceGroup.IsPublic = true` and shares it to all other workspaces, persisting the state.
-  - Update `CreateWorkspace(string name)` so any `IsPublic` pinned groups in existing workspaces are automatically copied into the newly created workspace (deduplicated by `SharedFromGroupId`).
+2. **Multi-File Compare Code-Behind (`Presentation/Controls/MultiFileCompareControl.xaml.cs`)**
+   - Add `DiffTextWrapping` and `DiffTextTrimming` `DependencyProperty` properties and bind them in `BuildMultiRowTemplate`.
+   - Add `ToggleLineWrap()` / `SetLineWrap(bool)` syncing `btn_multi_compare_wrap` and `sv_multi_line_compare.HorizontalScrollBarVisibility`.
+   - Attach `MultiDiffRow SourceRow` to `MultiRowVm` and populate `ic_multi_line_compare_rows` on selection.
 
-## Task 3: UI Updates for Share Pinned Group (`DocumentCenterControl`)
-- Enable `btn_dc_share_group` whenever `_activeGroupId is not null && groups.Count > 0` (so a group can be marked `Share All (Public)` even with a single workspace).
-- Update `ShowShareGroupPopup`:
-  - Add a `"Share All (Public)"` checkbox at the top (with a `✓` check mark badge if `group.IsPublic` is already true). Checking it checks all other workspace checkboxes; unchecking a workspace checkbox unchecks `"Share All (Public)"`.
-  - For each target workspace row, check if `targetWs.PinnedGroups.Any(g => string.Equals(g.SharedFromGroupId, group.Id, StringComparison.Ordinal))` and display a `✓` check mark indicator next to already-shared workspaces.
-  - On confirm (`Share`), if `"Share All (Public)"` is checked, call `_appData.SharePinnedGroupToAll(activeWorkspace.Id, group.Id)` (and `RenderGroupTabs()` to refresh any public badge/tooltip); otherwise call `ShareGroupToWorkspaces`.
-- Update the group tab right-click `ContextMenu` (`Share to Workspace`) to include `Share All (Public)` (`IsChecked = group.IsPublic`) and show `IsChecked = true` for workspaces that already have the group shared.
-
-## Task 4: Tests & Verification
-- Add unit tests in `tests/TinyFileViewer.Tests/AppDataStoreTests.cs` for `SharePinnedGroup` (`SharedFromGroupId` & idempotency), `SharePinnedGroupToAll` (`IsPublic = true`, sharing to all workspaces), and `CreateWorkspace` inheriting public groups.
-- Add/update testcase documentation in `testcases/TC_R0015_WorkspaceAndSharePublic/scenario.md`.
-- Run `dotnet build` and `dotnet test` and verify all tests pass.
-- Commit changes to git.
+3. **MainWindow Shortcut & Tests**
+   - Wire `Alt+Z` for `MultiFileCompareControl` in `MainWindow.xaml.cs`.
+   - Add unit tests in `LineWrapModeTests.cs` and testcase `testcases/TC017/scenario.md`.
+   - Run `dotnet test` and commit.
