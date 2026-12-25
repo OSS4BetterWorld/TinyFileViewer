@@ -35,7 +35,6 @@ public partial class ImageEditorPanelControl : UserControl
 
     public ImageEditorPanelControl()
     {
-        InitializeComponent();
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
         _previewTimer.Tick += (_, _) =>
         {
@@ -46,6 +45,7 @@ public partial class ImageEditorPanelControl : UserControl
                 OperationPreviewRequested?.Invoke(this, _pendingPreview);
             }
         };
+        InitializeComponent();
     }
 
     public void UpdateImageState(int width, int height, bool canUndo, bool canRedo, int editCount, bool isDirty)
@@ -274,7 +274,7 @@ public partial class ImageEditorPanelControl : UserControl
         if (_suppressEvents || lbl_rot_angle is null) return;
         double deg = Math.Round(e.NewValue, 1);
         lbl_rot_angle.Text = $"{deg:F1}°";
-        SchedulePreview(new ImageOperationRequest("rotate_free", new ImageOperationOptions { Degrees = deg }, $"Rotate {deg:F1}°"));
+        if (IsLoaded) SchedulePreview(new ImageOperationRequest("rotate_free", new ImageOperationOptions { Degrees = deg }, $"Rotate {deg:F1}°"));
     }
 
     private void OnApplyRotateFreeClick(object sender, RoutedEventArgs e)
@@ -374,7 +374,7 @@ public partial class ImageEditorPanelControl : UserControl
         if (_suppressEvents || lbl_tone_brightness is null) return;
         double v = Math.Round(e.NewValue);
         lbl_tone_brightness.Text = v > 0 ? $"+{v:F0}" : $"{v:F0}";
-        SchedulePreview(new ImageOperationRequest("brightness", new ImageOperationOptions { Amount = v }, $"Brightness ({lbl_tone_brightness.Text})"));
+        if (IsLoaded) SchedulePreview(new ImageOperationRequest("brightness", new ImageOperationOptions { Amount = v }, $"Brightness ({lbl_tone_brightness.Text})"));
     }
 
     private void OnApplyBrightnessClick(object sender, RoutedEventArgs e)
@@ -390,7 +390,7 @@ public partial class ImageEditorPanelControl : UserControl
         if (_suppressEvents || lbl_tone_contrast is null) return;
         double v = Math.Round(e.NewValue);
         lbl_tone_contrast.Text = v > 0 ? $"+{v:F0}" : $"{v:F0}";
-        SchedulePreview(new ImageOperationRequest("contrast", new ImageOperationOptions { Amount = v }, $"Contrast ({lbl_tone_contrast.Text})"));
+        if (IsLoaded) SchedulePreview(new ImageOperationRequest("contrast", new ImageOperationOptions { Amount = v }, $"Contrast ({lbl_tone_contrast.Text})"));
     }
 
     private void OnApplyContrastClick(object sender, RoutedEventArgs e)
@@ -406,7 +406,7 @@ public partial class ImageEditorPanelControl : UserControl
         if (_suppressEvents || lbl_tone_saturation is null) return;
         double v = Math.Round(e.NewValue);
         lbl_tone_saturation.Text = v > 0 ? $"+{v:F0}" : $"{v:F0}";
-        SchedulePreview(new ImageOperationRequest("saturation", new ImageOperationOptions { Amount = v }, $"Saturation ({lbl_tone_saturation.Text})"));
+        if (IsLoaded) SchedulePreview(new ImageOperationRequest("saturation", new ImageOperationOptions { Amount = v }, $"Saturation ({lbl_tone_saturation.Text})"));
     }
 
     private void OnApplySaturationClick(object sender, RoutedEventArgs e)
@@ -422,7 +422,7 @@ public partial class ImageEditorPanelControl : UserControl
         if (_suppressEvents || lbl_tone_hue is null) return;
         double v = Math.Round(e.NewValue);
         lbl_tone_hue.Text = $"{v:F0}°";
-        SchedulePreview(new ImageOperationRequest("hue_shift", new ImageOperationOptions { Amount = v }, $"Hue ({v:F0}°)"));
+        if (IsLoaded) SchedulePreview(new ImageOperationRequest("hue_shift", new ImageOperationOptions { Amount = v }, $"Hue ({v:F0}°)"));
     }
 
     private void OnApplyHueClick(object sender, RoutedEventArgs e)
@@ -438,7 +438,7 @@ public partial class ImageEditorPanelControl : UserControl
         if (_suppressEvents || lbl_tone_temp is null) return;
         double v = Math.Round(e.NewValue);
         lbl_tone_temp.Text = v > 0 ? $"+{v:F0}" : $"{v:F0}";
-        SchedulePreview(new ImageOperationRequest("temperature", new ImageOperationOptions { Amount = v }, $"Temperature ({lbl_tone_temp.Text})"));
+        if (IsLoaded) SchedulePreview(new ImageOperationRequest("temperature", new ImageOperationOptions { Amount = v }, $"Temperature ({lbl_tone_temp.Text})"));
     }
 
     private void OnApplyTempClick(object sender, RoutedEventArgs e)
@@ -454,7 +454,7 @@ public partial class ImageEditorPanelControl : UserControl
         if (_suppressEvents || lbl_tone_gamma is null) return;
         double v = Math.Round(e.NewValue, 2);
         lbl_tone_gamma.Text = $"{v:F2}";
-        SchedulePreview(new ImageOperationRequest("gamma", new ImageOperationOptions { Amount = v }, $"Gamma ({v:F2})"));
+        if (IsLoaded) SchedulePreview(new ImageOperationRequest("gamma", new ImageOperationOptions { Amount = v }, $"Gamma ({v:F2})"));
     }
 
     private void OnApplyGammaClick(object sender, RoutedEventArgs e)

@@ -1,0 +1,98 @@
+<Window x:Class="TinyFileViewer.Presentation.Controls.AttentionLinesDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Configure Attention Lines"
+        Width="480"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgPrimaryBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        Tag="sc_dialog">
+    <Border Padding="18" Background="{DynamicResource BgPrimaryBrush}">
+        <StackPanel>
+            <TextBlock x:Name="lbl_attn_dialog_title"
+                       Text="Attention Lines"
+                       FontSize="15"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,4"/>
+            <TextBlock x:Name="lbl_attn_dialog_subtitle"
+                       Text="Applies to all files with the same name. Lines are highlighted and compared against the source file."
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,0,0,14"/>
+
+            <TextBlock Text="Line Numbers (1-based, e.g. 1, 3, 5-8):"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,0,0,4"/>
+            <TextBox x:Name="txt_attn_lines"
+                     Style="{StaticResource sc_input}"
+                     Tag="sc_input"
+                     Margin="0,0,0,12"
+                     ToolTip="Enter comma-separated line numbers or ranges (e.g. 1, 3, 5-8)"/>
+
+            <TextBlock Text="Source File (for compare, Shift+V Paste, Shift+I Insert):"
+                       FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,0,0,4"/>
+            <Grid Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="txt_attn_source"
+                         Grid.Column="0"
+                         Style="{StaticResource sc_input}"
+                         Tag="sc_input"
+                         Margin="0,0,6,0"
+                         ToolTip="Full path to the source file"/>
+                <Button x:Name="btn_attn_browse_source"
+                        Grid.Column="1"
+                        Content="Browse..."
+                        Style="{StaticResource sc_btn}"
+                        Tag="sc_btn"
+                        Click="OnBrowseSourceClick"/>
+            </Grid>
+
+            <WrapPanel Orientation="Horizontal" Margin="0,0,0,16">
+                <Button x:Name="btn_attn_use_current"
+                        Content="Use Current File as Source"
+                        Style="{StaticResource sc_btn}"
+                        Tag="sc_btn"
+                        Margin="0,0,6,0"
+                        Click="OnUseCurrentClick"/>
+                <Button x:Name="btn_attn_clear_source"
+                        Content="Clear Source"
+                        Style="{StaticResource sc_btn}"
+                        Tag="sc_btn"
+                        Margin="0,0,6,0"
+                        Click="OnClearSourceClick"/>
+                <Button x:Name="btn_attn_clear_lines"
+                        Content="Clear All Lines"
+                        Style="{StaticResource sc_btn_danger}"
+                        Tag="sc_btn_danger"
+                        Click="OnClearLinesClick"/>
+            </WrapPanel>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="btn_attn_cancel"
+                        Content="Cancel"
+                        Style="{StaticResource sc_btn}"
+                        Tag="sc_btn"
+                        IsCancel="True"
+                        MinWidth="78"
+                        Margin="0,0,8,0"/>
+                <Button x:Name="btn_attn_save"
+                        Content="Save"
+                        Style="{StaticResource sc_btn_primary}"
+                        Tag="sc_btn_primary"
+                        IsDefault="True"
+                        MinWidth="78"
+                        Click="OnSaveClick"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

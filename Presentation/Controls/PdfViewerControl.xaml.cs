@@ -47,6 +47,14 @@ public partial class PdfViewerControl : UserControl, IDocumentViewerControl, IDi
         }
     }
 
+    public void PrepareForRename()
+    {
+        if (_webViewReady && wv_pdf_preview.CoreWebView2 is not null)
+        {
+            wv_pdf_preview.CoreWebView2.Navigate("about:blank");
+        }
+    }
+
     public void RefreshTheme()
     {
         // Embedded Chromium PDF viewer manages its own document surface.

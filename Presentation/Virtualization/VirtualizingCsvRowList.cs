@@ -35,13 +35,31 @@ public sealed class CsvRowProxy
 public sealed class VirtualizingCsvRowList : IList<CsvRowProxy>, IList
 {
     private readonly VirtualizedCsvSource _source;
+    private readonly int[]? _filteredRowIndices;
 
-    public VirtualizingCsvRowList(VirtualizedCsvSource source)
+    public VirtualizingCsvRowList(VirtualizedCsvSource source, int[]? filteredRowIndices = null)
     {
         _source = source;
+        _filteredRowIndices = filteredRowIndices;
     }
 
-    public int Count => _source.DataRowCount;
+    public int Count => _filteredRowIndices?.Length ?? _source.DataRowCount;
+
+    public IReadOnlyList<int> GetAllRowIndices()
+    {
+        if (_filteredRowIndices is not null)
+        {
+            return _filteredRowIndices;
+        }
+
+        int total = _source.DataRowCount;
+        var indices = new int[total];
+        for (int i = 0; i < total; i++)
+        {
+            indices[i] = i;
+        }
+        return indices;
+    }
     public bool IsReadOnly => true;
     public bool IsFixedSize => true;
     public bool IsSynchronized => false;
@@ -49,7 +67,13 @@ public sealed class VirtualizingCsvRowList : IList<CsvRowProxy>, IList
 
     public CsvRowProxy this[int index]
     {
-        get => new(_source, index);
+        get
+        {
+            int rowIndex = _filteredRowIndices is not null
+                ? _filteredRowIndices[index]
+                : index;
+            return new(_source, rowIndex);
+        }
         set => throw new NotSupportedException();
     }
 
@@ -59,9 +83,21 @@ public sealed class VirtualizingCsvRowList : IList<CsvRowProxy>, IList
         set => throw new NotSupportedException();
     }
 
-    public bool Contains(CsvRowProxy item) => item.RowIndex >= 0 && item.RowIndex < Count;
+    public int IndexOfRowIndex(int zeroBasedRowIndex)
+    {
+        if (_filteredRowIndices is null)
+        {
+            return zeroBasedRowIndex >= 0 && zeroBasedRowIndex < _source.DataRowCount
+                ? zeroBasedRowIndex
+                : -1;
+        }
+
+        return Array.BinarySearch(_filteredRowIndices, zeroBasedRowIndex);
+    }
+
+    public bool Contains(CsvRowProxy item) => IndexOfRowIndex(item.RowIndex) >= 0;
     public bool Contains(object? value) => value is CsvRowProxy p && Contains(p);
-    public int IndexOf(CsvRowProxy item) => Contains(item) ? item.RowIndex : -1;
+    public int IndexOf(CsvRowProxy item) => Math.Max(-1, IndexOfRowIndex(item.RowIndex));
     public int IndexOf(object? value) => value is CsvRowProxy p ? IndexOf(p) : -1;
 
     public IEnumerator<CsvRowProxy> GetEnumerator()

@@ -104,6 +104,7 @@ public interface IAppDataStore
     void RecordRecentDocument(string filePath, FileKind kind);
     void RemoveRecentDocument(string filePath);
     void ClearRecentDocuments();
+    void UpdateFilePath(string oldFilePath, string newFilePath);
 
     Workspace GetActiveWorkspace();
     void SetActiveWorkspace(string workspaceId);
@@ -125,11 +126,16 @@ public interface IAppDataStore
     void PinFileToGroup(string workspaceId, string groupId, string filePath);
     void UnpinFileFromGroup(string groupId, string filePath);
     void UnpinFileFromGroup(string workspaceId, string groupId, string filePath);
+    int MovePinnedFilesToGroup(string sourceGroupId, string targetGroupId, IEnumerable<string> filePaths);
+    int MovePinnedFilesToGroup(string workspaceId, string sourceGroupId, string targetGroupId, IEnumerable<string> filePaths);
     string? GetPinnedFileHighlightColor(string groupId, string filePath);
     string? GetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath);
     string? GetFileHighlightColor(string filePath, string? preferredGroupId = null);
     void SetPinnedFileHighlightColor(string groupId, string filePath, string? colorHex);
     void SetPinnedFileHighlightColor(string workspaceId, string groupId, string filePath, string? colorHex);
+    IReadOnlyList<HighlightColorPreset> GetEffectiveColorPalette(string workspaceId, string? groupId = null);
+    void SetWorkspaceColorPalette(string workspaceId, IReadOnlyList<HighlightColorPreset>? palette);
+    void SetPinnedGroupColorPalette(string workspaceId, string groupId, IReadOnlyList<HighlightColorPreset>? palette);
 
     CsvHighlightData GetCsvHighlights(string filePath);
     void SaveCsvHighlights(string filePath, CsvHighlightData data);
@@ -139,6 +145,15 @@ public interface IAppDataStore
 
     MarkdownHighlightData GetMarkdownHighlights(string filePath);
     void SaveMarkdownHighlights(string filePath, MarkdownHighlightData data);
+
+    TabularViewConfig GetCsvViewConfig(string filePath);
+    void SaveCsvViewConfig(string filePath, TabularViewConfig config);
+
+    TabularViewConfig GetXlsxViewConfig(string filePath, string sheetName);
+    void SaveXlsxViewConfig(string filePath, string sheetName, TabularViewConfig config);
+
+    TextAttentionConfig GetTextAttentionConfig(string fileName);
+    void SaveTextAttentionConfig(string fileName, TextAttentionConfig config);
 }
 
 public interface IFileCompareService

@@ -11,13 +11,15 @@ namespace TinyFileViewer.Presentation.Virtualization;
 public sealed class VirtualizingTextLineList : IList<TextLine>, IList
 {
     private readonly ILineIndexedFileSource _source;
+    private readonly int[]? _filteredLineNumbers;
 
-    public VirtualizingTextLineList(ILineIndexedFileSource source)
+    public VirtualizingTextLineList(ILineIndexedFileSource source, int[]? filteredLineNumbers = null)
     {
         _source = source;
+        _filteredLineNumbers = filteredLineNumbers;
     }
 
-    public int Count => _source.LineCount;
+    public int Count => _filteredLineNumbers?.Length ?? _source.LineCount;
     public bool IsReadOnly => true;
     public bool IsFixedSize => true;
     public bool IsSynchronized => false;
@@ -25,7 +27,13 @@ public sealed class VirtualizingTextLineList : IList<TextLine>, IList
 
     public TextLine this[int index]
     {
-        get => _source.GetLine(index + 1);
+        get
+        {
+            int lineNumber = _filteredLineNumbers is not null
+                ? _filteredLineNumbers[index]
+                : index + 1;
+            return _source.GetLine(lineNumber);
+        }
         set => throw new NotSupportedException();
     }
 
@@ -35,9 +43,21 @@ public sealed class VirtualizingTextLineList : IList<TextLine>, IList
         set => throw new NotSupportedException();
     }
 
-    public bool Contains(TextLine item) => item.LineNumber >= 1 && item.LineNumber <= Count;
+    public int IndexOfLineNumber(int oneBasedLineNumber)
+    {
+        if (_filteredLineNumbers is null)
+        {
+            return oneBasedLineNumber >= 1 && oneBasedLineNumber <= _source.LineCount
+                ? oneBasedLineNumber - 1
+                : -1;
+        }
+
+        return Array.BinarySearch(_filteredLineNumbers, oneBasedLineNumber);
+    }
+
+    public bool Contains(TextLine item) => IndexOfLineNumber(item.LineNumber) >= 0;
     public bool Contains(object? value) => value is TextLine tl && Contains(tl);
-    public int IndexOf(TextLine item) => Contains(item) ? item.LineNumber - 1 : -1;
+    public int IndexOf(TextLine item) => Math.Max(-1, IndexOfLineNumber(item.LineNumber));
     public int IndexOf(object? value) => value is TextLine tl ? IndexOf(tl) : -1;
 
     public IEnumerator<TextLine> GetEnumerator()

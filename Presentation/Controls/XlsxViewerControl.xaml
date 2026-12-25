@@ -13,20 +13,106 @@
         <!-- Toolbar -->
         <Border x:Name="tb_xlsx_bar" Grid.Row="0" Style="{StaticResource sc_toolbar}" Tag="sc_toolbar">
             <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="btn_xlsx_copy_sel" Content="Copy Selected" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnCopySelectedClick" ToolTip="Copy selected cells to clipboard as TSV (Ctrl+C)"/>
+                <Button x:Name="btn_xlsx_export_sel" Content="Save Selected ▾" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnExportSelectedMenuClick" ToolTip="Copy or save selected cells, rows, or columns to clipboard or file">
+                    <Button.ContextMenu>
+                        <ContextMenu x:Name="mnu_xlsx_export" Tag="sc_context_menu">
+                            <MenuItem x:Name="mi_xlsx_tb_copy_rows" Header="Copy Selected Row(s) to Clipboard" Click="OnCopySelectedRowsClick"/>
+                            <MenuItem x:Name="mi_xlsx_tb_copy_cols" Header="Copy Selected Column(s) to Clipboard" Click="OnCopySelectedColumnsClick"/>
+                            <Separator/>
+                            <MenuItem x:Name="mi_xlsx_tb_save_sel" Header="Save Selection to File…" Click="OnSaveSelectedCellsClick"/>
+                            <MenuItem x:Name="mi_xlsx_tb_save_rows" Header="Save Selected Row(s) to File…" Click="OnSaveSelectedRowsClick"/>
+                            <MenuItem x:Name="mi_xlsx_tb_save_cols" Header="Save Selected Column(s) to File…" Click="OnSaveSelectedColumnsClick"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <CheckBox x:Name="chk_xlsx_include_headers"
+                          Tag="sc_checkbox"
+                          Content="Include Headers"
+                          IsChecked="True"
+                          VerticalAlignment="Center"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
+                          Margin="10,0,6,0"/>
                 <CheckBox x:Name="chk_xlsx_first_row_header"
                           Tag="sc_checkbox"
                           Content="First row header"
                           IsChecked="True"
                           VerticalAlignment="Center"
                           Foreground="{DynamicResource TextPrimaryBrush}"
+                          Margin="4,0,0,0"
                           Click="OnFirstRowHeaderChanged"/>
-                <TextBlock Text="Filter:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,6,0"/>
+                <TextBlock Text="Search:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="12,0,6,0"/>
                 <TextBox x:Name="txt_xlsx_search"
-                         Width="170"
+                         Width="150"
                          Style="{StaticResource sc_input}"
                          Tag="sc_input"
-                         ToolTip="Filter rows in active sheet"
+                         ToolTip="Search text in active sheet"
+                         KeyDown="OnSearchBoxKeyDown"
                          TextChanged="OnSearchTextChanged"/>
+                <CheckBox x:Name="chk_xlsx_match_case"
+                          Content="Aa"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
+                          VerticalAlignment="Center"
+                          Margin="4,0,4,0"
+                          ToolTip="Match case"
+                          Tag="sc_checkbox"
+                          Checked="OnSearchOptionChanged"
+                          Unchecked="OnSearchOptionChanged"/>
+                <CheckBox x:Name="chk_xlsx_multi_match"
+                          Content="Multi"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
+                          VerticalAlignment="Center"
+                          Margin="0,0,4,0"
+                          ToolTip="Match multiple terms separated by comma, semicolon, or pipe (e.g. Admin, User)"
+                          Tag="sc_checkbox"
+                          Checked="OnSearchMultiMatchChanged"
+                          Unchecked="OnSearchMultiMatchChanged"/>
+                <ComboBox x:Name="cmb_xlsx_match_logic"
+                          Width="62"
+                          Margin="0,0,4,0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}"
+                          Tag="sc_combo"
+                          SelectedIndex="0"
+                          Visibility="Collapsed"
+                          SelectionChanged="OnSearchSelectionChanged"
+                          ToolTip="Match ANY term (OR) or ALL terms (AND)">
+                    <ComboBoxItem Content="OR" Tag="Any"/>
+                    <ComboBoxItem Content="AND" Tag="All"/>
+                </ComboBox>
+                <ComboBox x:Name="cmb_xlsx_search_filter_mode"
+                          Width="104"
+                          Margin="0,0,4,0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}"
+                          Tag="sc_combo"
+                          SelectedIndex="1"
+                          SelectionChanged="OnSearchSelectionChanged"
+                          ToolTip="Include or exclude matching rows/columns">
+                    <ComboBoxItem Content="All" Tag="All"/>
+                    <ComboBoxItem Content="Include Only" Tag="IncludeOnly"/>
+                    <ComboBoxItem Content="Exclude Only" Tag="ExcludeOnly"/>
+                </ComboBox>
+                <ComboBox x:Name="cmb_xlsx_search_filter_target"
+                          Width="86"
+                          Margin="0,0,4,0"
+                          VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}"
+                          Tag="sc_combo"
+                          SelectedIndex="0"
+                          SelectionChanged="OnSearchSelectionChanged"
+                          ToolTip="Apply filter to rows or columns">
+                    <ComboBoxItem Content="Rows" Tag="Rows"/>
+                    <ComboBoxItem Content="Columns" Tag="Columns"/>
+                </ComboBox>
+                <Button x:Name="btn_xlsx_search_clear"
+                        Content="✕"
+                        Width="24"
+                        Style="{StaticResource sc_btn}"
+                        Tag="sc_btn"
+                        ToolTip="Clear search (Esc)"
+                        Click="OnClearSearchClick"
+                        Visibility="Collapsed"/>
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
 
@@ -48,7 +134,23 @@
                 </ComboBox>
                 <Button x:Name="btn_xlsx_highlight_cell" Content="Highlight Cell(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightCellsClick" ToolTip="Toggle highlight on selected cells (Ctrl+H)"/>
                 <Button x:Name="btn_xlsx_highlight_row" Content="Highlight Row(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnToggleHighlightRowsClick" ToolTip="Toggle highlight on selected rows"/>
+                <Button x:Name="btn_xlsx_highlight_col" Content="Highlight Col(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnToggleHighlightColumnsClick" ToolTip="Toggle highlight on selected columns"/>
                 <Button x:Name="btn_xlsx_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="4,0,0,0" Click="OnClearHighlightsClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
+
+                <Button x:Name="btn_xlsx_sheets" Content="Sheets ▾" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="0,0,4,0" Click="OnSheetsMenuClick" ToolTip="Toggle visible or excluded sheets"/>
+                <Button x:Name="btn_xlsx_columns" Content="Columns ▾" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnColumnsMenuClick" ToolTip="Toggle visible or excluded columns"/>
+                <CheckBox x:Name="chk_xlsx_hide_empty_cols"
+                          Content="Hide Empty Cols"
+                          IsChecked="True"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
+                          VerticalAlignment="Center"
+                          Margin="6,0,6,0"
+                          ToolTip="Automatically hide columns where all data cells are empty"
+                          Tag="sc_checkbox"
+                          Click="OnAutoHideEmptyColsChanged"/>
+                <Button x:Name="btn_xlsx_range" Content="Range…" Style="{StaticResource sc_btn}" Tag="sc_btn" Margin="2,0,0,0" Click="OnConfigureRangeClick" ToolTip="Configure row and column display range for this sheet"/>
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="8,0"/>
 
@@ -103,10 +205,26 @@
             <DataGrid.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Copy Cell" Click="OnCopyCellClick"/>
-                    <MenuItem Header="Copy Row" Click="OnCopyRowClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_copy_sel" Header="Copy Selection (Ctrl+C)" Click="OnCopySelectedClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_copy_rows" Header="Copy Selected Row(s)" Click="OnCopySelectedRowsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_copy_cols" Header="Copy Selected Column(s)" Click="OnCopySelectedColumnsClick"/>
+                    <Separator/>
+                    <MenuItem x:Name="mi_xlsx_ctx_save_sel" Header="Save Selection to File…" Click="OnSaveSelectedCellsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_save_rows" Header="Save Selected Row(s) to File…" Click="OnSaveSelectedRowsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_save_cols" Header="Save Selected Column(s) to File…" Click="OnSaveSelectedColumnsClick"/>
+                    <Separator/>
+                    <MenuItem x:Name="mi_xlsx_ctx_filter_cell" Header="Filter Rows by Selected Cell Value(s)" Click="OnFilterBySelectedCellsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_filter_col" Header="Filter Rows by Column Values (Count)…" Click="OnFilterByColumnValuesClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_clear_cell_filter" Header="Clear Cell Value Filter" Click="OnClearCellFilterClick"/>
+                    <Separator/>
+                    <MenuItem x:Name="mi_xlsx_ctx_hide_cols" Header="Hide Selected Column(s)" Click="OnHideSelectedColumnsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_exclude_cols" Header="Exclude Selected Column(s) (Always Hide)" Click="OnExcludeSelectedColumnsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_show_all_cols" Header="Show All Columns" Click="OnShowAllColumnsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_delete_cols" Header="Delete Selected Column(s)…" Click="OnDeleteSelectedColumnsClick"/>
                     <Separator/>
                     <MenuItem Header="Toggle Highlight Cell(s) (Ctrl+H)" Click="OnToggleHighlightCellsClick"/>
                     <MenuItem Header="Toggle Highlight Row(s)" Click="OnToggleHighlightRowsClick"/>
+                    <MenuItem x:Name="mi_xlsx_ctx_highlight_col" Header="Toggle Highlight Column(s)" Click="OnToggleHighlightColumnsClick"/>
                     <MenuItem Header="Clear Sheet Highlights" Click="OnClearHighlightsClick"/>
                 </ContextMenu>
             </DataGrid.ContextMenu>

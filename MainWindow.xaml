@@ -161,6 +161,16 @@
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            FontSize="11"
                            HorizontalAlignment="Right"/>
+                <TextBlock x:Name="lbl_status_max_line"
+                           DockPanel.Dock="Right"
+                           Text=""
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           FontSize="11"
+                           Margin="12,0,16,0"
+                           Cursor="Hand"
+                           Visibility="Collapsed"
+                           MouseLeftButtonUp="OnStatusMaxLineClick"
+                           ToolTip="Longest line (click to jump)"/>
             </DockPanel>
         </Border>
     </Grid>

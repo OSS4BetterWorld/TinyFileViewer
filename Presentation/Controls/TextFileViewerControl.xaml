@@ -36,6 +36,27 @@
                 <CheckBox x:Name="chk_text_match_case" Content="Aa" Foreground="{DynamicResource TextSecondaryBrush}"
                           VerticalAlignment="Center" Margin="4,0,4,0" ToolTip="Match case"
                           Tag="sc_checkbox" Checked="OnSearchMatchCaseChanged" Unchecked="OnSearchMatchCaseChanged"/>
+                <CheckBox x:Name="chk_text_multi_match" Content="Multi" Foreground="{DynamicResource TextSecondaryBrush}"
+                          VerticalAlignment="Center" Margin="0,0,4,0"
+                          ToolTip="Match multiple terms separated by comma, semicolon, or pipe (e.g. ERROR, WARN)"
+                          Tag="sc_checkbox" Checked="OnSearchMultiMatchChanged" Unchecked="OnSearchMultiMatchChanged"/>
+                <ComboBox x:Name="cmb_text_match_logic" Width="62" Margin="0,0,4,0" VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}" Tag="sc_combo"
+                          SelectedIndex="0" Visibility="Collapsed"
+                          SelectionChanged="OnSearchMatchLogicChanged"
+                          ToolTip="Match ANY term (OR) or ALL terms (AND)">
+                    <ComboBoxItem Content="OR" Tag="Any"/>
+                    <ComboBoxItem Content="AND" Tag="All"/>
+                </ComboBox>
+                <ComboBox x:Name="cmb_text_search_filter_mode" Width="108" Margin="0,0,4,0" VerticalAlignment="Center"
+                          Style="{StaticResource sc_combo}" Tag="sc_combo"
+                          SelectedIndex="0"
+                          SelectionChanged="OnSearchFilterModeChanged"
+                          ToolTip="Show all lines, only matching lines, or exclude matching lines">
+                    <ComboBoxItem Content="All Lines" Tag="All"/>
+                    <ComboBoxItem Content="Include Only" Tag="IncludeOnly"/>
+                    <ComboBoxItem Content="Exclude Only" Tag="ExcludeOnly"/>
+                </ComboBox>
                 <Button x:Name="btn_text_find_prev" Content="◀" Width="26" Style="{StaticResource sc_btn}" Tag="sc_btn"
                         ToolTip="Previous match (Shift+F5)" Click="OnFindPrevClick"/>
                 <Button x:Name="btn_text_find" Content="▶" Width="26" Style="{StaticResource sc_btn}" Tag="sc_btn"
@@ -50,6 +71,15 @@
 
                 <Button x:Name="btn_text_highlight" Content="Highlight Line(s)" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnToggleHighlightLinesClick" ToolTip="Toggle highlight on selected lines (Ctrl+H)"/>
                 <Button x:Name="btn_text_clear_highlights" Content="Clear Highlights" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnClearHighlightsClick"/>
+
+                <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
+
+                <Button x:Name="btn_text_attention_config" Content="Attention Lines" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnConfigureAttentionLinesClick" ToolTip="Set Attention Lines and Source File (shared by file name)"/>
+                <Border x:Name="badge_text_attention_status" Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="4,0,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="lbl_text_attention_status" Text="Attn: 0" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="11"/>
+                </Border>
+                <Button x:Name="btn_text_attention_paste" Content="Paste Attn" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnPasteAttentionLinesClick" ToolTip="Copy attention lines from source file and Paste (overwrite) by line index (Shift+V)" Visibility="Collapsed"/>
+                <Button x:Name="btn_text_attention_insert" Content="Insert Attn" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnInsertAttentionLinesClick" ToolTip="Copy attention lines from source file and Insert by line index (Shift+I)" Visibility="Collapsed"/>
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
@@ -136,6 +166,13 @@
                 <ContextMenu>
                     <MenuItem Header="Toggle Highlight Line(s) (Ctrl+H)" Click="OnToggleHighlightLinesClick"/>
                     <MenuItem Header="Clear All Highlights" Click="OnClearHighlightsClick"/>
+                    <Separator/>
+                    <MenuItem Header="Toggle Attention Line(s)" Click="OnToggleAttentionLinesClick"/>
+                    <MenuItem Header="Configure Attention Lines..." Click="OnConfigureAttentionLinesClick"/>
+                    <MenuItem Header="Set Current File as Attention Source" Click="OnSetAsAttentionSourceClick"/>
+                    <MenuItem Header="Paste Attention Lines from Source (Shift+V)" Click="OnPasteAttentionLinesClick"/>
+                    <MenuItem Header="Insert Attention Lines from Source (Shift+I)" Click="OnInsertAttentionLinesClick"/>
+                    <MenuItem Header="Clear Attention Lines" Click="OnClearAttentionLinesClick"/>
                 </ContextMenu>
             </ListBox.ContextMenu>
             <ListBox.ItemContainerStyle>

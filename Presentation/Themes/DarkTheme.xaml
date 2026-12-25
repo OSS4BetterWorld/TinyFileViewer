@@ -34,6 +34,12 @@
     <SolidColorBrush x:Key="SelectionOverlayBrush" Color="{StaticResource SelectionOverlayColor}"/>
     <SolidColorBrush x:Key="HighlightBgBrush" Color="{StaticResource HighlightBgColor}"/>
     <SolidColorBrush x:Key="HighlightBorderBrush" Color="{StaticResource HighlightBorderColor}"/>
+    <SolidColorBrush x:Key="AttentionLineBgBrush" Color="#333B82F6"/>
+    <SolidColorBrush x:Key="AttentionLineBorderBrush" Color="#60A5FA"/>
+    <SolidColorBrush x:Key="AttentionLineMatchBgBrush" Color="#3022C55E"/>
+    <SolidColorBrush x:Key="AttentionLineMatchBorderBrush" Color="#4ADE80"/>
+    <SolidColorBrush x:Key="AttentionLineDiffBgBrush" Color="#38EF4444"/>
+    <SolidColorBrush x:Key="AttentionLineDiffBorderBrush" Color="#F87171"/>
     <SolidColorBrush x:Key="SearchMatchBgBrush" Color="#66FACC15"/>
     <SolidColorBrush x:Key="SearchCurrentMatchBgBrush" Color="#FFF97316"/>
     <SolidColorBrush x:Key="SearchCurrentMatchFgBrush" Color="#0F172A"/>

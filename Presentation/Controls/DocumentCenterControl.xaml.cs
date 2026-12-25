@@ -18,6 +18,8 @@ public partial class DocumentCenterControl : UserControl
         public override string ToString() => Label;
     }
 
+    private sealed record PinnedCardEntry(string FilePath, Border Card, Color? HighlightColor);
+
     private IAppDataStore? _appData;
     private IFileTypeDetector? _fileTypeDetector;
     private string? _activeGroupId;
@@ -26,12 +28,19 @@ public partial class DocumentCenterControl : UserControl
     private bool _isSyncingSortCombo;
     private Popup? _activeColorPickerPopup;
     private Popup? _activeShareGroupPopup;
-    private readonly HashSet<string> _selectedPinnedPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly PinnedSelectionModel _pinnedSelection = new();
+    private readonly List<PinnedCardEntry> _pinnedCardEntries = [];
     private List<string> _visiblePinnedPaths = [];
+    private bool _isPointerTracking;
+    private bool _isMarqueeDragging;
+    private Point _pointerDownPoint;
+    private string? _pointerDownCardPath;
+    private IReadOnlySet<string>? _marqueeBaselineSelection;
 
     public event EventHandler<string>? OpenFileRequested;
     public event EventHandler<IReadOnlyList<string>>? OpenMultipleFilesRequested;
     public event EventHandler<(string LeftPath, string RightPath)>? CompareFilesRequested;
+    public event EventHandler<IReadOnlyList<string>>? RenameFilesRequested;
     public event EventHandler<string>? StatusChanged;
     public event EventHandler? PinnedFilesChanged;
 
@@ -92,7 +101,7 @@ public partial class DocumentCenterControl : UserControl
         CloseColorPickerPopup();
         CloseShareGroupPopup();
         _renamingGroupId = null;
-        _selectedPinnedPaths.Clear();
+        _pinnedSelection.Clear();
         _activeGroupId = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
         Refresh();
     }
@@ -229,6 +238,12 @@ public partial class DocumentCenterControl : UserControl
         info.Children.Add(pathText);
         dock.Children.Add(info);
 
+        var recentMenu = new ContextMenu();
+        var renameRecentItem = new MenuItem { Header = "Rename File..." };
+        renameRecentItem.Click += (_, _) => RenameFilesRequested?.Invoke(this, [entry.FilePath]);
+        recentMenu.Items.Add(renameRecentItem);
+        border.ContextMenu = recentMenu;
+
         border.Child = dock;
         return border;
     }
@@ -285,7 +300,7 @@ public partial class DocumentCenterControl : UserControl
             bool isActive = id == _activeGroupId;
             var btn = new Button
             {
-                Content = $"{group.Name} ({group.FilePaths.Count})",
+                Content = group.Name,
                 Style = (Style)FindResource(isActive ? "sc_btn_primary" : "sc_btn"),
                 Tag = isActive ? "sc_btn_primary" : "sc_btn",
                 Margin = new Thickness(0, 0, 6, 0),
@@ -296,7 +311,7 @@ public partial class DocumentCenterControl : UserControl
             {
                 _activeGroupId = id;
                 _renamingGroupId = null;
-                _selectedPinnedPaths.Clear();
+                _pinnedSelection.Clear();
                 RenderGroupTabs();
                 RenderPinnedFiles();
             };
@@ -341,8 +356,20 @@ public partial class DocumentCenterControl : UserControl
 
             var deleteItem = new MenuItem { Header = "Delete Group", IsEnabled = canDelete };
             deleteItem.Click += (_, _) => DeleteGroupById(id);
+
+            var groupPaletteItem = new MenuItem
+            {
+                Header = group.CustomColorPalette.Count > 0 ? "Group Color Palette... (Custom)" : "Group Color Palette..."
+            };
+            groupPaletteItem.Click += (_, _) => OpenGroupPaletteEditor(activeWorkspaceId, id, group.Name);
+
+            var workspacePaletteItem = new MenuItem { Header = "Workspace Color Palette..." };
+            workspacePaletteItem.Click += (_, _) => OpenWorkspacePaletteEditor(activeWorkspaceId);
+
             menu.Items.Add(renameItem);
             menu.Items.Add(shareItem);
+            menu.Items.Add(groupPaletteItem);
+            menu.Items.Add(workspacePaletteItem);
             menu.Items.Add(deleteItem);
             btn.ContextMenu = menu;
             if (group.IsPublic)
@@ -362,7 +389,9 @@ public partial class DocumentCenterControl : UserControl
     private void RenderPinnedFiles()
     {
         CloseColorPickerPopup();
+        EndPointerTracking();
         sp_pinned_files.Children.Clear();
+        _pinnedCardEntries.Clear();
         if (_appData is null || _activeGroupId is null) return;
 
         var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
@@ -378,7 +407,7 @@ public partial class DocumentCenterControl : UserControl
         var files = PinnedDocumentSorter.Sort(filtered, group.SortMode, _fileTypeDetector).ToList();
 
         _visiblePinnedPaths = files;
-        _selectedPinnedPaths.IntersectWith(group.FilePaths);
+        _pinnedSelection.PruneTo(group.FilePaths);
 
         btn_dc_open_group_tabs.IsEnabled = group.FilePaths.Count > 0;
         bar_dc_pinned_multiselect.Visibility = files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -414,32 +443,14 @@ public partial class DocumentCenterControl : UserControl
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 8, 10, 8),
             Margin = new Thickness(0, 0, 0, 6),
-            Tag = "sc_pinned_row"
+            Tag = "sc_pinned_card",
+            Cursor = Cursors.Hand,
+            ToolTip = "Click to select • Shift+Click for range • Ctrl+Click to toggle • Drag to select range • Double-click to open"
         };
-        HighlightBrushHelper.ApplyRowHighlightBorder(border, highlightColor);
+        ApplyPinnedCardVisualState(border, highlightColor, _pinnedSelection.IsSelected(filePath));
+        _pinnedCardEntries.Add(new PinnedCardEntry(filePath, border, highlightColor));
 
         var dock = new DockPanel { LastChildFill = true };
-
-        var chkSelect = new CheckBox
-        {
-            IsChecked = _selectedPinnedPaths.Contains(filePath),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0),
-            Tag = "sc_pinned_checkbox",
-            ToolTip = "Select for bulk actions"
-        };
-        chkSelect.Checked += (_, _) =>
-        {
-            _selectedPinnedPaths.Add(filePath);
-            SyncMultiSelectToolbarState();
-        };
-        chkSelect.Unchecked += (_, _) =>
-        {
-            _selectedPinnedPaths.Remove(filePath);
-            SyncMultiSelectToolbarState();
-        };
-        DockPanel.SetDock(chkSelect, Dock.Left);
-        dock.Children.Add(chkSelect);
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         DockPanel.SetDock(actions, Dock.Right);
@@ -480,7 +491,7 @@ public partial class DocumentCenterControl : UserControl
         var btnUnpin = new Button { Content = "Unpin", Style = (Style)FindResource("sc_btn"), Tag = "sc_btn", Padding = new Thickness(8, 3, 8, 3) };
         btnUnpin.Click += (_, _) =>
         {
-            _selectedPinnedPaths.Remove(filePath);
+            _pinnedSelection.Remove(filePath);
             _appData?.UnpinFileFromGroup(groupId, filePath);
             Refresh();
             PinnedFilesChanged?.Invoke(this, EventArgs.Empty);
@@ -533,6 +544,7 @@ public partial class DocumentCenterControl : UserControl
         dock.Children.Add(info);
 
         border.ContextMenu = BuildPinnedRowContextMenu(groupId, filePath, highlightHex);
+        border.ContextMenuOpening += (_, _) => border.ContextMenu = BuildPinnedRowContextMenu(groupId, filePath, highlightHex);
         border.Child = dock;
         return border;
     }
@@ -540,9 +552,79 @@ public partial class DocumentCenterControl : UserControl
     private ContextMenu BuildPinnedRowContextMenu(string groupId, string filePath, string? currentHex)
     {
         var menu = new ContextMenu();
-        var highlightMenu = new MenuItem { Header = "Highlight Color" };
 
-        foreach (var preset in PinnedFileHighlightPalette.Presets)
+        var openItem = new MenuItem { Header = "Open" };
+        openItem.Click += (_, _) => OpenFileRequested?.Invoke(this, filePath);
+        menu.Items.Add(openItem);
+
+        if (_pinnedSelection.Count > 1)
+        {
+            var openSelectedItem = new MenuItem { Header = $"Open Selected ({_pinnedSelection.Count})" };
+            openSelectedItem.Click += (_, _) => OpenSelectedPinnedFiles();
+            menu.Items.Add(openSelectedItem);
+        }
+
+        menu.Items.Add(new Separator());
+
+        var moveTargets = (_pinnedSelection.IsSelected(filePath) && _pinnedSelection.Count > 1)
+            ? GetOrderedSelectedPinnedPaths()
+            : [filePath];
+
+        var moveMenu = new MenuItem
+        {
+            Header = moveTargets.Count > 1 ? $"Move Selected ({moveTargets.Count}) to Group" : "Move to Group"
+        };
+        if (_appData is not null)
+        {
+            var otherGroups = _appData.GetActiveWorkspace().PinnedGroups
+                .Where(g => !string.Equals(g.Id, groupId, StringComparison.Ordinal))
+                .ToList();
+            if (otherGroups.Count == 0)
+            {
+                moveMenu.Items.Add(new MenuItem { Header = "No other groups", IsEnabled = false });
+            }
+            else
+            {
+                foreach (var target in otherGroups)
+                {
+                    string targetId = target.Id;
+                    string targetName = target.Name;
+                    var groupItem = new MenuItem { Header = $"{targetName} ({target.FilePaths.Count})" };
+                    groupItem.Click += (_, _) => MovePinnedFilesToGroup(groupId, targetId, targetName, moveTargets);
+                    moveMenu.Items.Add(groupItem);
+                }
+            }
+        }
+        menu.Items.Add(moveMenu);
+
+        menu.Items.Add(new Separator());
+
+        var renameItem = new MenuItem { Header = "Rename File..." };
+        renameItem.Click += (_, _) => RenameFilesRequested?.Invoke(this, [filePath]);
+        menu.Items.Add(renameItem);
+
+        if (_pinnedSelection.IsSelected(filePath) && _pinnedSelection.Count > 1)
+        {
+            var batchRenameItem = new MenuItem { Header = $"Rename Selected ({_pinnedSelection.Count})..." };
+            batchRenameItem.Click += (_, _) =>
+            {
+                var selected = GetOrderedSelectedPinnedPaths();
+                if (selected.Count > 0)
+                {
+                    RenameFilesRequested?.Invoke(this, selected);
+                }
+            };
+            menu.Items.Add(batchRenameItem);
+        }
+
+        menu.Items.Add(new Separator());
+
+        var highlightMenu = new MenuItem { Header = "Highlight Color" };
+        IReadOnlyList<HighlightColorPreset> palette = _appData is not null
+            ? _appData.GetEffectiveColorPalette(_appData.GetActiveWorkspace().Id, groupId)
+            : PinnedFileHighlightPalette.Presets;
+
+        foreach (var preset in palette)
         {
             var swatchIcon = new Border
             {
@@ -563,6 +645,10 @@ public partial class DocumentCenterControl : UserControl
         }
 
         highlightMenu.Items.Add(new Separator());
+        var customItem = new MenuItem { Header = "Custom Color..." };
+        customItem.Click += (_, _) => OpenCustomColorPickerDialog(currentHex, hex => ApplyPinnedFileHighlight(groupId, filePath, hex));
+        highlightMenu.Items.Add(customItem);
+
         var clearItem = new MenuItem
         {
             Header = "Clear Highlight",
@@ -614,8 +700,11 @@ public partial class DocumentCenterControl : UserControl
         header.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondaryBrush");
         root.Children.Add(header);
 
-        var swatchRow = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var preset in PinnedFileHighlightPalette.Presets)
+        var swatchRow = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 216 };
+        IReadOnlyList<HighlightColorPreset> palette = _appData is not null
+            ? _appData.GetEffectiveColorPalette(_appData.GetActiveWorkspace().Id, _activeGroupId)
+            : PinnedFileHighlightPalette.Presets;
+        foreach (var preset in palette)
         {
             Color presetColor = HighlightBrushHelper.TryParseHexColor(preset.Hex) ?? Colors.Transparent;
             bool isSelected = string.Equals(currentHex, preset.Hex, StringComparison.OrdinalIgnoreCase);
@@ -624,7 +713,8 @@ public partial class DocumentCenterControl : UserControl
                 Style = (Style)FindResource("sc_color_swatch"),
                 Tag = "sc_color_swatch",
                 Background = new SolidColorBrush(presetColor),
-                ToolTip = $"{preset.Name} ({preset.Hex})"
+                ToolTip = $"{preset.Name} ({preset.Hex})",
+                Margin = new Thickness(0, 0, 6, 6)
             };
             if (isSelected)
             {
@@ -689,6 +779,23 @@ public partial class DocumentCenterControl : UserControl
         };
         btnApply.Click += (_, _) => CommitCustomHex();
 
+        var btnPick = new Button
+        {
+            Name = "btn_pinned_color_picker",
+            Content = "Pick...",
+            Style = (Style)FindResource("sc_btn"),
+            Tag = "sc_btn",
+            Padding = new Thickness(7, 3, 7, 3),
+            Margin = new Thickness(4, 0, 0, 0),
+            ToolTip = "Open Color Picker dialog"
+        };
+        btnPick.Click += (_, _) =>
+        {
+            string? seed = PinnedFileHighlightPalette.NormalizeHex(txtCustomHex.Text) ?? currentHex;
+            CloseColorPickerPopup();
+            OpenCustomColorPickerDialog(seed, onColorSelected);
+        };
+
         var btnClear = new Button
         {
             Name = "btn_pinned_color_clear",
@@ -707,6 +814,7 @@ public partial class DocumentCenterControl : UserControl
 
         customRow.Children.Add(txtCustomHex);
         customRow.Children.Add(btnApply);
+        customRow.Children.Add(btnPick);
         customRow.Children.Add(btnClear);
         root.Children.Add(customRow);
 
@@ -741,6 +849,251 @@ public partial class DocumentCenterControl : UserControl
             _activeColorPickerPopup.IsOpen = false;
             _activeColorPickerPopup = null;
         }
+    }
+
+    private void OpenCustomColorPickerDialog(string? initialHex, Action<string?> onColorSelected)
+    {
+        var dialog = new ColorPickerDialog(initialHex)
+        {
+            Owner = Window.GetWindow(this)
+        };
+        if (dialog.ShowDialog() == true && !string.IsNullOrWhiteSpace(dialog.SelectedHex))
+        {
+            onColorSelected(dialog.SelectedHex);
+        }
+    }
+
+    private void OpenWorkspacePaletteEditor(string workspaceId)
+    {
+        if (_appData is null) return;
+        var ws = _appData.State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+        if (ws is null) return;
+
+        OpenPaletteEditorDialog(
+            $"Workspace Palette — {ws.Name}",
+            ws.ColorPalette,
+            PinnedFileHighlightPalette.Presets,
+            "Reset to Default",
+            updated =>
+            {
+                _appData.SetWorkspaceColorPalette(workspaceId, updated);
+                RenderGroupTabs();
+                RenderPinnedFiles();
+                StatusChanged?.Invoke(
+                    this,
+                    updated.Count == 0
+                        ? $"Reset color palette for workspace '{ws.Name}' to default"
+                        : $"Updated color palette for workspace '{ws.Name}' ({updated.Count} colors)");
+            });
+    }
+
+    private void OpenGroupPaletteEditor(string workspaceId, string groupId, string groupName)
+    {
+        if (_appData is null) return;
+        var ws = _appData.State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
+        var group = ws?.PinnedGroups.FirstOrDefault(g => string.Equals(g.Id, groupId, StringComparison.Ordinal));
+        if (ws is null || group is null) return;
+
+        var inherited = ws.ColorPalette.Count > 0 ? ws.ColorPalette : PinnedFileHighlightPalette.Presets;
+        OpenPaletteEditorDialog(
+            $"Group Palette — {groupName}",
+            group.CustomColorPalette,
+            inherited,
+            "Inherit Workspace Palette",
+            updated =>
+            {
+                _appData.SetPinnedGroupColorPalette(workspaceId, groupId, updated);
+                RenderGroupTabs();
+                RenderPinnedFiles();
+                StatusChanged?.Invoke(
+                    this,
+                    updated.Count == 0
+                        ? $"Group '{groupName}' now inherits the workspace color palette"
+                        : $"Updated custom color palette for group '{groupName}' ({updated.Count} colors)");
+            });
+    }
+
+    private void OpenPaletteEditorDialog(
+        string title,
+        IReadOnlyList<HighlightColorPreset> currentPalette,
+        IReadOnlyList<HighlightColorPreset> fallbackPalette,
+        string resetLabel,
+        Action<List<HighlightColorPreset>> onSave)
+    {
+        var working = (currentPalette.Count > 0 ? currentPalette : fallbackPalette)
+            .Select(p => new HighlightColorPreset(p.Name, p.Hex))
+            .ToList();
+
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 380,
+            Height = 420,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Owner = Window.GetWindow(this),
+            ResizeMode = ResizeMode.NoResize
+        };
+        dialog.SetResourceReference(Window.BackgroundProperty, "BgPrimaryBrush");
+
+        var root = new DockPanel { Margin = new Thickness(14) };
+
+        var footer = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
+        DockPanel.SetDock(footer, Dock.Bottom);
+
+        var btnReset = new Button
+        {
+            Content = resetLabel,
+            Style = (Style)FindResource("sc_btn"),
+            Tag = "sc_btn",
+            Padding = new Thickness(8, 4, 8, 4)
+        };
+        DockPanel.SetDock(btnReset, Dock.Left);
+        btnReset.Click += (_, _) =>
+        {
+            onSave([]);
+            dialog.DialogResult = true;
+        };
+
+        var rightActions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var btnCancel = new Button
+        {
+            Content = "Cancel",
+            Style = (Style)FindResource("sc_btn"),
+            Tag = "sc_btn",
+            Padding = new Thickness(10, 4, 10, 4),
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        btnCancel.Click += (_, _) => dialog.DialogResult = false;
+        var btnSave = new Button
+        {
+            Content = "Save",
+            Style = (Style)FindResource("sc_btn_primary"),
+            Tag = "sc_btn_primary",
+            Padding = new Thickness(12, 4, 12, 4)
+        };
+        btnSave.Click += (_, _) =>
+        {
+            onSave(PinnedFileHighlightPalette.NormalizePalette(working));
+            dialog.DialogResult = true;
+        };
+        rightActions.Children.Add(btnCancel);
+        rightActions.Children.Add(btnSave);
+        footer.Children.Add(btnReset);
+        footer.Children.Add(rightActions);
+        root.Children.Add(footer);
+
+        var addRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
+        addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        DockPanel.SetDock(addRow, Dock.Top);
+
+        var txtName = new TextBox
+        {
+            Style = (Style)FindResource("sc_input"),
+            Tag = "sc_input",
+            ToolTip = "Color name (optional)",
+            Padding = new Thickness(6, 4, 6, 4),
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        var txtHex = new TextBox
+        {
+            Style = (Style)FindResource("sc_input"),
+            Tag = "sc_input",
+            Text = "#3B82F6",
+            ToolTip = "Hex color (e.g. #3B82F6)",
+            Padding = new Thickness(6, 4, 6, 4),
+            Margin = new Thickness(0, 0, 6, 0)
+        };
+        var btnAdd = new Button
+        {
+            Content = "+ Add",
+            Style = (Style)FindResource("sc_btn"),
+            Tag = "sc_btn",
+            Padding = new Thickness(8, 4, 8, 4)
+        };
+        Grid.SetColumn(txtName, 0);
+        Grid.SetColumn(txtHex, 1);
+        Grid.SetColumn(btnAdd, 2);
+        addRow.Children.Add(txtName);
+        addRow.Children.Add(txtHex);
+        addRow.Children.Add(btnAdd);
+        root.Children.Add(addRow);
+
+        var listPanel = new StackPanel();
+        var scroll = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = listPanel
+        };
+        root.Children.Add(scroll);
+
+        void RenderList()
+        {
+            listPanel.Children.Clear();
+            for (int i = 0; i < working.Count; i++)
+            {
+                int idx = i;
+                var preset = working[i];
+                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+
+                var btnRemove = new Button
+                {
+                    Content = "×",
+                    Style = (Style)FindResource("sc_btn"),
+                    Tag = "sc_btn",
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(6, 0, 0, 0)
+                };
+                DockPanel.SetDock(btnRemove, Dock.Right);
+                btnRemove.Click += (_, _) =>
+                {
+                    working.RemoveAt(idx);
+                    RenderList();
+                };
+
+                var swatch = new Border
+                {
+                    Width = 18,
+                    Height = 18,
+                    CornerRadius = new CornerRadius(4),
+                    Background = new SolidColorBrush(HighlightBrushHelper.TryParseHexColor(preset.Hex) ?? Colors.Transparent),
+                    BorderThickness = new Thickness(1),
+                    Margin = new Thickness(0, 0, 8, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                swatch.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+                DockPanel.SetDock(swatch, Dock.Left);
+
+                var label = new TextBlock
+                {
+                    Text = $"{preset.Name} ({preset.Hex})",
+                    VerticalAlignment = VerticalAlignment.Center,
+                    FontSize = 12
+                };
+                label.SetResourceReference(TextBlock.ForegroundProperty, "TextPrimaryBrush");
+
+                row.Children.Add(btnRemove);
+                row.Children.Add(swatch);
+                row.Children.Add(label);
+                listPanel.Children.Add(row);
+            }
+        }
+
+        btnAdd.Click += (_, _) =>
+        {
+            string? hex = PinnedFileHighlightPalette.NormalizeHex(txtHex.Text);
+            if (hex is null) return;
+            string name = string.IsNullOrWhiteSpace(txtName.Text) ? hex : txtName.Text.Trim();
+            working.RemoveAll(p => string.Equals(p.Hex, hex, StringComparison.OrdinalIgnoreCase));
+            working.Add(new HighlightColorPreset(name, hex));
+            txtName.Clear();
+            RenderList();
+        };
+
+        RenderList();
+        dialog.Content = root;
+        dialog.ShowDialog();
     }
 
     private void ApplyPinnedFileHighlight(string groupId, string filePath, string? colorHex)
@@ -785,7 +1138,7 @@ public partial class DocumentCenterControl : UserControl
 
     private void SyncMultiSelectToolbarState()
     {
-        int selectedCount = _selectedPinnedPaths.Count;
+        int selectedCount = _pinnedSelection.Count;
         int visibleCount = _visiblePinnedPaths.Count;
         bool hasSelection = selectedCount > 0;
 
@@ -793,6 +1146,10 @@ public partial class DocumentCenterControl : UserControl
         btn_dc_open_selected.IsEnabled = hasSelection;
         btn_dc_compare_selected.IsEnabled = selectedCount == 2;
         btn_dc_color_selected.IsEnabled = hasSelection;
+        btn_dc_rename_selected.IsEnabled = hasSelection;
+        btn_dc_rename_selected.Content = selectedCount > 1 ? $"Rename ({selectedCount})" : "Rename";
+        int groupCount = _appData?.GetActiveWorkspace().PinnedGroups.Count ?? 0;
+        btn_dc_move_selected.IsEnabled = hasSelection && groupCount > 1;
         btn_dc_unpin_selected.IsEnabled = hasSelection;
         btn_dc_clear_selection.IsEnabled = hasSelection;
 
@@ -800,7 +1157,7 @@ public partial class DocumentCenterControl : UserControl
         {
             chk_dc_select_all_pinned.IsChecked = false;
         }
-        else if (_visiblePinnedPaths.All(p => _selectedPinnedPaths.Contains(p)))
+        else if (_visiblePinnedPaths.All(p => _pinnedSelection.IsSelected(p)))
         {
             chk_dc_select_all_pinned.IsChecked = true;
         }
@@ -815,7 +1172,7 @@ public partial class DocumentCenterControl : UserControl
         if (_appData is null || _activeGroupId is null) return [];
         var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
         if (group is null) return [];
-        return group.FilePaths.Where(p => _selectedPinnedPaths.Contains(p)).ToList();
+        return _pinnedSelection.GetOrderedSelection(group.FilePaths);
     }
 
     private void OnSelectAllPinnedClick(object sender, RoutedEventArgs e)
@@ -823,27 +1180,71 @@ public partial class DocumentCenterControl : UserControl
         bool selectAll = chk_dc_select_all_pinned.IsChecked == true;
         if (selectAll)
         {
-            foreach (string path in _visiblePinnedPaths)
-            {
-                _selectedPinnedPaths.Add(path);
-            }
+            _pinnedSelection.SelectAll(_visiblePinnedPaths);
         }
         else
         {
-            foreach (string path in _visiblePinnedPaths)
-            {
-                _selectedPinnedPaths.Remove(path);
-            }
+            _pinnedSelection.DeselectAll(_visiblePinnedPaths);
         }
-        RenderPinnedFiles();
+        RefreshPinnedCardVisuals();
     }
 
     private void OnOpenSelectedPinnedClick(object sender, RoutedEventArgs e)
+        => OpenSelectedPinnedFiles();
+
+    private void OpenSelectedPinnedFiles()
     {
         var selected = GetOrderedSelectedPinnedPaths();
         if (selected.Count == 0) return;
         OpenMultipleFilesRequested?.Invoke(this, selected);
         StatusChanged?.Invoke(this, $"Opened {selected.Count} selected file(s)");
+    }
+
+    private void OnMoveSelectedPinnedClick(object sender, RoutedEventArgs e)
+    {
+        if (_appData is null || _activeGroupId is null) return;
+        var selected = GetOrderedSelectedPinnedPaths();
+        if (selected.Count == 0) return;
+
+        var otherGroups = _appData.GetActiveWorkspace().PinnedGroups
+            .Where(g => !string.Equals(g.Id, _activeGroupId, StringComparison.Ordinal))
+            .ToList();
+        if (otherGroups.Count == 0) return;
+
+        string sourceGroupId = _activeGroupId;
+        var menu = new ContextMenu
+        {
+            PlacementTarget = btn_dc_move_selected,
+            Placement = PlacementMode.Bottom
+        };
+
+        foreach (var target in otherGroups)
+        {
+            string targetId = target.Id;
+            string targetName = target.Name;
+            var item = new MenuItem { Header = $"{targetName} ({target.FilePaths.Count})" };
+            item.Click += (_, _) => MovePinnedFilesToGroup(sourceGroupId, targetId, targetName, selected);
+            menu.Items.Add(item);
+        }
+
+        menu.IsOpen = true;
+    }
+
+    private void MovePinnedFilesToGroup(string sourceGroupId, string targetGroupId, string targetGroupName, IReadOnlyList<string> filePaths)
+    {
+        if (_appData is null || filePaths.Count == 0) return;
+
+        int moved = _appData.MovePinnedFilesToGroup(sourceGroupId, targetGroupId, filePaths);
+        if (moved <= 0) return;
+
+        foreach (string path in filePaths)
+        {
+            _pinnedSelection.Remove(path);
+        }
+
+        Refresh();
+        PinnedFilesChanged?.Invoke(this, EventArgs.Empty);
+        StatusChanged?.Invoke(this, $"Moved {moved} file(s) to {targetGroupName}");
     }
 
     private void OnCompareSelectedPinnedClick(object sender, RoutedEventArgs e)
@@ -867,6 +1268,19 @@ public partial class DocumentCenterControl : UserControl
             onColorSelected: colorHex => ApplyPinnedFilesHighlight(groupId, selected, colorHex));
     }
 
+    public bool TryRequestRenameSelected()
+    {
+        var selected = GetOrderedSelectedPinnedPaths();
+        if (selected.Count == 0) return false;
+        RenameFilesRequested?.Invoke(this, selected);
+        return true;
+    }
+
+    private void OnRenameSelectedPinnedClick(object sender, RoutedEventArgs e)
+    {
+        TryRequestRenameSelected();
+    }
+
     private void OnUnpinSelectedPinnedClick(object sender, RoutedEventArgs e)
     {
         if (_appData is null || _activeGroupId is null) return;
@@ -876,7 +1290,7 @@ public partial class DocumentCenterControl : UserControl
         foreach (string path in selected)
         {
             _appData.UnpinFileFromGroup(_activeGroupId, path);
-            _selectedPinnedPaths.Remove(path);
+            _pinnedSelection.Remove(path);
         }
 
         Refresh();
@@ -886,9 +1300,189 @@ public partial class DocumentCenterControl : UserControl
 
     private void OnClearPinnedSelectionClick(object sender, RoutedEventArgs e)
     {
-        if (_selectedPinnedPaths.Count == 0) return;
-        _selectedPinnedPaths.Clear();
-        RenderPinnedFiles();
+        if (_pinnedSelection.Count == 0) return;
+        _pinnedSelection.Clear();
+        RefreshPinnedCardVisuals();
+    }
+
+    private void OnPinnedFilesHostMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_visiblePinnedPaths.Count == 0 || IsDescendantOfButton(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        string? cardPath = FindCardPathFromSource(e.OriginalSource as DependencyObject);
+        if (e.ClickCount >= 2 && cardPath is not null)
+        {
+            _pinnedSelection.SelectClick(_visiblePinnedPaths, cardPath, isShiftHeld: false, isCtrlHeld: false);
+            RefreshPinnedCardVisuals();
+            OpenFileRequested?.Invoke(this, cardPath);
+            e.Handled = true;
+            return;
+        }
+
+        _isPointerTracking = true;
+        _isMarqueeDragging = false;
+        _pointerDownPoint = e.GetPosition(grd_pinned_files_host);
+        _pointerDownCardPath = cardPath;
+        _marqueeBaselineSelection = _pinnedSelection.SnapshotSelection();
+        grd_pinned_files_host.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void OnPinnedFilesHostMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isPointerTracking) return;
+
+        Point current = e.GetPosition(grd_pinned_files_host);
+        if (!_isMarqueeDragging)
+        {
+            if (Math.Abs(current.X - _pointerDownPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(current.Y - _pointerDownPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
+            {
+                return;
+            }
+
+            _isMarqueeDragging = true;
+            rect_pinned_marquee.Visibility = Visibility.Visible;
+        }
+
+        double clampedX = Math.Clamp(current.X, 0, Math.Max(0, grd_pinned_files_host.ActualWidth));
+        double clampedY = Math.Clamp(current.Y, 0, Math.Max(0, grd_pinned_files_host.ActualHeight));
+
+        double left = Math.Min(_pointerDownPoint.X, clampedX);
+        double top = Math.Min(_pointerDownPoint.Y, clampedY);
+        double width = Math.Abs(clampedX - _pointerDownPoint.X);
+        double height = Math.Abs(clampedY - _pointerDownPoint.Y);
+
+        Canvas.SetLeft(rect_pinned_marquee, left);
+        Canvas.SetTop(rect_pinned_marquee, top);
+        rect_pinned_marquee.Width = width;
+        rect_pinned_marquee.Height = height;
+
+        var marqueeRect = new Rect(left, top, width, height);
+        var hitPaths = new List<string>();
+        foreach (var entry in _pinnedCardEntries)
+        {
+            Rect cardRect = entry.Card
+                .TransformToAncestor(grd_pinned_files_host)
+                .TransformBounds(new Rect(0, 0, entry.Card.ActualWidth, entry.Card.ActualHeight));
+            if (marqueeRect.IntersectsWith(cardRect))
+            {
+                hitPaths.Add(entry.FilePath);
+            }
+        }
+
+        bool isShift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        bool isCtrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        _pinnedSelection.ApplyMarqueeSelection(hitPaths, _marqueeBaselineSelection, isCtrl, isShift);
+        RefreshPinnedCardVisuals();
+    }
+
+    private void OnPinnedFilesHostMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isPointerTracking) return;
+
+        bool wasDragging = _isMarqueeDragging;
+        string? clickedCardPath = _pointerDownCardPath;
+        EndPointerTracking();
+
+        if (!wasDragging)
+        {
+            bool isShift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            bool isCtrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+
+            if (clickedCardPath is not null)
+            {
+                _pinnedSelection.SelectClick(_visiblePinnedPaths, clickedCardPath, isShift, isCtrl);
+            }
+            else if (!isShift && !isCtrl)
+            {
+                _pinnedSelection.Clear();
+            }
+
+            RefreshPinnedCardVisuals();
+        }
+
+        e.Handled = true;
+    }
+
+    private void OnPinnedFilesHostLostMouseCapture(object sender, MouseEventArgs e)
+        => EndPointerTracking();
+
+    private void EndPointerTracking()
+    {
+        _isPointerTracking = false;
+        _isMarqueeDragging = false;
+        _pointerDownCardPath = null;
+        _marqueeBaselineSelection = null;
+        rect_pinned_marquee.Visibility = Visibility.Collapsed;
+        if (grd_pinned_files_host.IsMouseCaptured)
+        {
+            grd_pinned_files_host.ReleaseMouseCapture();
+        }
+    }
+
+    private void RefreshPinnedCardVisuals()
+    {
+        foreach (var entry in _pinnedCardEntries)
+        {
+            ApplyPinnedCardVisualState(entry.Card, entry.HighlightColor, _pinnedSelection.IsSelected(entry.FilePath));
+        }
+
+        SyncMultiSelectToolbarState();
+    }
+
+    private static void ApplyPinnedCardVisualState(Border card, Color? highlightColor, bool isSelected)
+    {
+        HighlightBrushHelper.ApplyRowHighlightBorder(card, highlightColor, isActive: isSelected);
+        if (isSelected && !highlightColor.HasValue)
+        {
+            card.BorderThickness = new Thickness(1.5);
+        }
+    }
+
+    private string? FindCardPathFromSource(DependencyObject? source)
+    {
+        DependencyObject? current = source;
+        while (current is not null && current != grd_pinned_files_host)
+        {
+            if (current is Border border)
+            {
+                foreach (var entry in _pinnedCardEntries)
+                {
+                    if (ReferenceEquals(entry.Card, border))
+                    {
+                        return entry.FilePath;
+                    }
+                }
+            }
+
+            current = current is System.Windows.Media.Media3D.Visual3D or Visual
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return null;
+    }
+
+    private static bool IsDescendantOfButton(DependencyObject? source)
+    {
+        DependencyObject? current = source;
+        while (current is not null)
+        {
+            if (current is ButtonBase)
+            {
+                return true;
+            }
+
+            current = current is System.Windows.Media.Media3D.Visual3D or Visual
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
     }
 
     private void OnFilterTextChanged(object sender, TextChangedEventArgs e) => Refresh();
@@ -1130,7 +1724,10 @@ public partial class DocumentCenterControl : UserControl
 
     private static bool IsGroupSharedToWorkspace(string sourceGroupId, Workspace targetWorkspace)
         => targetWorkspace.PinnedGroups.Any(g =>
-            string.Equals(g.SharedFromGroupId, sourceGroupId, StringComparison.Ordinal));
+               string.Equals(g.Id, sourceGroupId, StringComparison.Ordinal) ||
+               string.Equals(g.SharedFromGroupId, sourceGroupId, StringComparison.Ordinal)) ||
+           targetWorkspace.SharedGroupIds.Any(id =>
+               string.Equals(id, sourceGroupId, StringComparison.Ordinal));
 
     private static Grid CreateShareOptionRow(CheckBox checkBox, bool showCheckMark, string checkMarkToolTip)
     {

@@ -357,7 +357,7 @@
 
             <!-- Binary / Metadata Compare View -->
             <Border x:Name="panel_compare_binary" Visibility="Collapsed" Margin="24">
-                <Border x:Name="card_compare_binary" Style="{StaticResource sc_card}" Tag="sc_card" MaxWidth="760" VerticalAlignment="Top" HorizontalAlignment="Center">
+                <Border x:Name="card_compare_binary" Style="{StaticResource sc_card}" Tag="sc_card" VerticalAlignment="Top" HorizontalAlignment="Stretch">
                     <StackPanel>
                         <TextBlock x:Name="lbl_binary_compare_verdict" Text="Binary / Metadata Comparison" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,12"/>
                         <TextBlock x:Name="lbl_binary_compare_details" Text="" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>

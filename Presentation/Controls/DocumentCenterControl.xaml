@@ -206,6 +206,24 @@
                                         Margin="6,0,0,0"
                                         IsEnabled="False"
                                         Click="OnSetColorSelectedPinnedClick"/>
+                                <Button x:Name="btn_dc_rename_selected"
+                                        Content="Rename"
+                                        Style="{StaticResource sc_btn}"
+                                        Tag="sc_btn"
+                                        Padding="8,3"
+                                        Margin="6,0,0,0"
+                                        IsEnabled="False"
+                                        ToolTip="Rename selected pinned file(s) on disk (F2)"
+                                        Click="OnRenameSelectedPinnedClick"/>
+                                <Button x:Name="btn_dc_move_selected"
+                                        Content="Move to"
+                                        Style="{StaticResource sc_btn}"
+                                        Tag="sc_btn"
+                                        Padding="8,3"
+                                        Margin="6,0,0,0"
+                                        IsEnabled="False"
+                                        ToolTip="Move selected pinned file(s) to another group"
+                                        Click="OnMoveSelectedPinnedClick"/>
                                 <Button x:Name="btn_dc_unpin_selected"
                                         Content="Unpin Selected"
                                         Style="{StaticResource sc_btn}"
@@ -227,8 +245,28 @@
                     </Border>
 
                     <!-- Active Group Files -->
-                    <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="sp_pinned_files"/>
+                    <ScrollViewer x:Name="sv_pinned_files"
+                                  Grid.Row="4"
+                                  VerticalScrollBarVisibility="Auto"
+                                  Background="Transparent">
+                        <Grid x:Name="grd_pinned_files_host"
+                              Background="Transparent"
+                              MouseLeftButtonDown="OnPinnedFilesHostMouseLeftButtonDown"
+                              MouseMove="OnPinnedFilesHostMouseMove"
+                              MouseLeftButtonUp="OnPinnedFilesHostMouseLeftButtonUp"
+                              LostMouseCapture="OnPinnedFilesHostLostMouseCapture">
+                            <StackPanel x:Name="sp_pinned_files"/>
+                            <Canvas x:Name="cnv_pinned_marquee" IsHitTestVisible="False">
+                                <Border x:Name="rect_pinned_marquee"
+                                        Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource AccentBrush}"
+                                        BorderThickness="1.2"
+                                        CornerRadius="3">
+                                    <Border Background="{DynamicResource AccentBrush}"
+                                            Opacity="0.18"/>
+                                </Border>
+                            </Canvas>
+                        </Grid>
                     </ScrollViewer>
                 </Grid>
             </Border>

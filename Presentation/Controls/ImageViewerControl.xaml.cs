@@ -97,6 +97,11 @@ public partial class ImageViewerControl : UserControl, IEditableDocumentControl
         StatusChanged?.Invoke(this, $"Loaded image: {bitmap.PixelWidth} × {bitmap.PixelHeight} px");
     }
 
+    public void UpdateFilePath(string newFilePath)
+    {
+        _filePath = newFilePath ?? string.Empty;
+    }
+
     public async Task<bool> SetEditModeAsync(bool enabled)
     {
         if (_bitmap is null) return false;

@@ -3,6 +3,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
 using TinyFileViewer.Application.Interfaces;
 
 namespace TinyFileViewer.Presentation.Controls;
@@ -15,6 +16,7 @@ public partial class HtmlViewerControl : UserControl, IEditableDocumentControl, 
     private string? _filePath;
     private double _zoom = 1.0;
     private bool _webViewReady;
+    private bool _webViewInitStarted;
     private bool _isEditMode;
     private bool _disposed;
     private readonly DispatcherTimer _livePreviewTimer;
@@ -65,6 +67,14 @@ public partial class HtmlViewerControl : UserControl, IEditableDocumentControl, 
                 _livePreviewTimer.Start();
             }
         };
+
+        Loaded += async (_, _) =>
+        {
+            if (!_webViewInitStarted && !_disposed && !string.IsNullOrEmpty(_filePath))
+            {
+                await InitializeWebViewAndNavigateAsync(_filePath);
+            }
+        };
     }
 
     public async Task LoadSourceAsync(
@@ -84,7 +94,14 @@ public partial class HtmlViewerControl : UserControl, IEditableDocumentControl, 
             autoDetectSyntax: true,
             textDocumentService: textDocumentService);
 
-        await InitializeWebViewAndNavigateAsync(_filePath);
+        if (IsLoaded)
+        {
+            await InitializeWebViewAndNavigateAsync(_filePath);
+        }
+        else
+        {
+            ShowSourceMode();
+        }
     }
 
     public async Task LoadFileAsync(string filePath)
@@ -112,21 +129,40 @@ public partial class HtmlViewerControl : UserControl, IEditableDocumentControl, 
 
     private async Task InitializeWebViewAndNavigateAsync(string fullPath)
     {
+        if (_disposed || _webViewInitStarted) return;
+        _webViewInitStarted = true;
+
         try
         {
-            await wv_html_preview.EnsureCoreWebView2Async();
+            string userDataFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "TinyFileViewer",
+                "WebView2");
+            Directory.CreateDirectory(userDataFolder);
+            var env = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
+            if (_disposed) return;
+
+            await wv_html_preview.EnsureCoreWebView2Async(env);
+            if (_disposed) return;
+
             _webViewReady = true;
             wv_html_preview.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
             wv_html_preview.CoreWebView2.Settings.IsStatusBarEnabled = false;
             wv_html_preview.Source = new Uri(fullPath);
-            ShowPreviewMode();
+            if (!_isEditMode)
+            {
+                ShowPreviewMode();
+            }
             StatusChanged?.Invoke(this, $"Rendered HTML: {Path.GetFileName(fullPath)}");
         }
         catch (Exception ex)
         {
             _webViewReady = false;
-            ShowSourceMode();
-            StatusChanged?.Invoke(this, $"WebView2 unavailable ({ex.Message}); showing HTML source");
+            if (!_disposed)
+            {
+                ShowSourceMode();
+                StatusChanged?.Invoke(this, $"WebView2 unavailable ({ex.Message}); showing HTML source");
+            }
         }
     }
 

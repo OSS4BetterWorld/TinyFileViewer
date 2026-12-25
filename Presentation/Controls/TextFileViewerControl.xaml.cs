@@ -25,10 +25,31 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private IReadOnlyList<TextSearchMatch> _searchMatches = [];
     private int _currentMatchIndex = -1;
     private string _activeSearchQuery = string.Empty;
+    private IReadOnlyList<string> _activeSearchTerms = [];
     private StringComparison _activeSearchComparison = StringComparison.OrdinalIgnoreCase;
+    private SearchFilterMode _activeFilterMode = SearchFilterMode.All;
+    private bool _activeMultiMatch;
+    private SearchMatchLogic _activeMatchLogic = SearchMatchLogic.Any;
+    private bool _isListFiltered;
+    private VirtualizingTextLineList? _currentLineList;
+    private bool _isResettingSearch;
+    private readonly LatestSearchRunner _searchRunner = new();
 
     private readonly HashSet<int> _highlightedLines = [];
     private Action<IReadOnlyCollection<int>>? _onHighlightsChanged;
+
+    // Attention Lines state (shared by file name)
+    private IAppDataStore? _appDataStore;
+    private Func<string, string, ILineIndexedFileSource?>? _resolveAttentionSource;
+    private TextAttentionConfig _attentionConfig = new();
+    private readonly HashSet<int> _attentionLines = [];
+    private AttentionLineCompareSummary? _attentionSummary;
+    private string? _resolvedAttentionSourcePath;
+    private Dictionary<int, string> _attentionSourceLines = [];
+
+    // Max line length stats state
+    private int _maxLineScanVersion;
+    public MaxLineLengthInfo? MaxLineInfo { get; private set; }
 
     private double _zoom = 1.0;
     private bool _isPanning;
@@ -84,12 +105,16 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     public bool IsEditMode => _isEditMode;
     public bool HasUnsavedChanges => _hasUnsavedChanges;
     public string CurrentEditorText => txt_text_editor.Text;
+    public string CurrentFilePath => _source?.FilePath ?? string.Empty;
+    public ILineIndexedFileSource? CurrentSource => _source;
 
     public event EventHandler<string>? StatusChanged;
     public event EventHandler<bool>? DirtyStateChanged;
     public event EventHandler<bool>? EditModeChanged;
     public event EventHandler<string>? FileSaved;
     public event EventHandler<string>? EditorTextChanged;
+    public event EventHandler<string>? AttentionConfigChanged;
+    public event EventHandler<MaxLineLengthInfo?>? MaxLineInfoChanged;
 
     public TextFileViewerControl()
     {
@@ -109,7 +134,9 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         Action<IReadOnlyCollection<int>>? onHighlightsChanged = null,
         ISyntaxHighlighter? syntaxHighlighter = null,
         bool autoDetectSyntax = false,
-        ITextDocumentService? textDocumentService = null)
+        ITextDocumentService? textDocumentService = null,
+        IAppDataStore? appDataStore = null,
+        Func<string, string, ILineIndexedFileSource?>? resolveAttentionSource = null)
     {
         _source = source;
         _clipboard = clipboard;
@@ -117,6 +144,8 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         _onHighlightsChanged = onHighlightsChanged;
         _syntaxHighlighter = syntaxHighlighter;
         _autoDetectSyntax = autoDetectSyntax;
+        _appDataStore = appDataStore;
+        _resolveAttentionSource = resolveAttentionSource;
         if (textDocumentService is not null)
         {
             _textDocumentService = textDocumentService;
@@ -130,9 +159,13 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
         ConfigureSyntaxSelector(source.FilePath, autoDetectSyntax);
 
-        lst_text_virtual.ItemsSource = new VirtualizingTextLineList(source);
+        _currentLineList = new VirtualizingTextLineList(source);
+        _isListFiltered = false;
+        lst_text_virtual.ItemsSource = _currentLineList;
         txt_range_start.Text = "1";
         txt_range_end.Text = Math.Min(100, Math.Max(1, source.LineCount)).ToString();
+        ReloadAttentionConfig();
+        ScheduleMaxLineLengthScan(source);
         string langSuffix = SyntaxContext is not null && SyntaxContext.Language.Id != _syntaxHighlighter?.PlainLanguage.Id
             ? $" | {SyntaxContext.Language.DisplayName}"
             : string.Empty;
@@ -144,9 +177,13 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         _source = newSource;
         ResetSearchState();
         ConfigureSyntaxSelector(newSource.FilePath, _autoDetectSyntax);
-        lst_text_virtual.ItemsSource = new VirtualizingTextLineList(newSource);
+        _currentLineList = new VirtualizingTextLineList(newSource);
+        _isListFiltered = false;
+        lst_text_virtual.ItemsSource = _currentLineList;
         txt_range_start.Text = "1";
         txt_range_end.Text = Math.Min(100, Math.Max(1, newSource.LineCount)).ToString();
+        ReloadAttentionConfig();
+        ScheduleMaxLineLengthScan(newSource);
     }
 
     public async Task<bool> SetEditModeAsync(bool enabled)
@@ -399,6 +436,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         {
             RefreshSqlInsights(txt_text_editor.Text);
         }
+        UpdateMaxLineInfo(TextLineStatsService.ComputeMaxLineLength(txt_text_editor.Text));
         EditorTextChanged?.Invoke(this, txt_text_editor.Text);
     }
 
@@ -791,6 +829,57 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private void ApplyHighlightToItem(ListBoxItem item)
     {
         if (item.DataContext is not TextLine line) return;
+
+        if (_attentionLines.Contains(line.LineNumber))
+        {
+            AttentionLineComparisonStatus status = AttentionLineComparisonStatus.NoSource;
+            if (_attentionSummary is not null &&
+                _attentionSummary.LineStatuses.TryGetValue(line.LineNumber, out var resolved))
+            {
+                status = resolved;
+            }
+
+            (string bgKey, string borderKey, string tooltip) = status switch
+            {
+                AttentionLineComparisonStatus.Match => (
+                    "AttentionLineMatchBgBrush",
+                    "AttentionLineMatchBorderBrush",
+                    $"Attention Line {line.LineNumber}: Matches source"),
+                AttentionLineComparisonStatus.Different => (
+                    "AttentionLineDiffBgBrush",
+                    "AttentionLineDiffBorderBrush",
+                    $"Attention Line {line.LineNumber}: Differs from source — Shift+V to Paste, Shift+I to Insert"),
+                AttentionLineComparisonStatus.IsSource => (
+                    "AttentionLineBgBrush",
+                    "AttentionLineBorderBrush",
+                    $"Attention Line {line.LineNumber}: Source file"),
+                AttentionLineComparisonStatus.MissingInSource => (
+                    "HighlightBgBrush",
+                    "HighlightBorderBrush",
+                    $"Attention Line {line.LineNumber}: Line missing in source file"),
+                _ => (
+                    "AttentionLineBgBrush",
+                    "AttentionLineBorderBrush",
+                    $"Attention Line {line.LineNumber}: No source file set")
+            };
+
+            if (TryFindResource(bgKey) is Brush attnBg)
+            {
+                item.Background = attnBg;
+            }
+            if (TryFindResource(borderKey) is Brush attnBorder)
+            {
+                item.BorderBrush = attnBorder;
+                item.BorderThickness = new Thickness(3, 0, 0, 0);
+            }
+            item.ToolTip = tooltip;
+            return;
+        }
+
+        item.ClearValue(Control.BorderBrushProperty);
+        item.ClearValue(Control.BorderThicknessProperty);
+        item.ClearValue(FrameworkElement.ToolTipProperty);
+
         Brush? highlightBrush = TryFindResource("HighlightBgBrush") as Brush;
         if (_highlightedLines.Contains(line.LineNumber) && highlightBrush is not null)
         {
@@ -900,8 +989,17 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             return;
         }
 
-        lst_text_virtual.SelectedIndex = line - 1;
-        lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[line - 1]);
+        int itemIndex = _currentLineList is not null
+            ? _currentLineList.IndexOfLineNumber(line)
+            : line - 1;
+        if (itemIndex < 0 || itemIndex >= lst_text_virtual.Items.Count)
+        {
+            StatusChanged?.Invoke(this, $"Line {line:N0} is hidden by the active search filter");
+            return;
+        }
+
+        lst_text_virtual.SelectedIndex = itemIndex;
+        lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[itemIndex]);
         StatusChanged?.Invoke(this, $"Jumped to line {line:N0}");
     }
 
@@ -924,7 +1022,9 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     /// <summary>
     /// Navigates to the next (F5) or previous (Shift+F5) search match.
     /// </summary>
-    public void NavigateSearch(bool forward = true)
+    public void NavigateSearch(bool forward = true) => _ = NavigateSearchAsync(forward);
+
+    private async Task NavigateSearchAsync(bool forward)
     {
         if (_isEditMode)
         {
@@ -941,10 +1041,24 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         }
 
         StringComparison comparison = GetSearchComparison();
+        SearchFilterMode filterMode = GetSelectedFilterMode();
+        bool multiMatch = IsMultiMatchEnabled();
+        SearchMatchLogic matchLogic = GetSelectedMatchLogic();
         if (!string.Equals(query, _activeSearchQuery, StringComparison.Ordinal) ||
-            comparison != _activeSearchComparison)
+            comparison != _activeSearchComparison ||
+            filterMode != _activeFilterMode ||
+            multiMatch != _activeMultiMatch ||
+            matchLogic != _activeMatchLogic)
         {
-            ExecuteSearch(jumpToFirst: false);
+            bool completed = await ExecuteSearchAsync(jumpToFirst: false);
+            if (!completed) return;
+        }
+
+        if (_activeFilterMode == SearchFilterMode.ExcludeOnly)
+        {
+            int visibleCount = _currentLineList?.Count ?? _source.LineCount;
+            StatusChanged?.Invoke(this, $"Matched lines are excluded by filter — showing {visibleCount:N0} of {_source.LineCount:N0} lines");
+            return;
         }
 
         if (_searchMatches.Count == 0)
@@ -962,36 +1076,112 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             ? StringComparison.Ordinal
             : StringComparison.OrdinalIgnoreCase;
 
-    private void ExecuteSearch(bool jumpToFirst)
+    private bool IsMultiMatchEnabled() => chk_text_multi_match?.IsChecked == true;
+
+    private SearchMatchLogic GetSelectedMatchLogic()
     {
-        if (_source is null) return;
+        if (cmb_text_match_logic?.SelectedItem is ComboBoxItem item && item.Tag is string tag && tag == "All")
+        {
+            return SearchMatchLogic.All;
+        }
+        return SearchMatchLogic.Any;
+    }
+
+    private SearchFilterMode GetSelectedFilterMode()
+    {
+        if (cmb_text_search_filter_mode?.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+        {
+            return tag switch
+            {
+                "IncludeOnly" => SearchFilterMode.IncludeOnly,
+                "ExcludeOnly" => SearchFilterMode.ExcludeOnly,
+                _ => SearchFilterMode.All
+            };
+        }
+
+        return SearchFilterMode.All;
+    }
+
+    private async Task<bool> ExecuteSearchAsync(bool jumpToFirst)
+    {
+        ILineIndexedFileSource? source = _source;
+        if (source is null) return false;
 
         string query = txt_text_search.Text;
         StringComparison comparison = GetSearchComparison();
+        SearchFilterMode filterMode = GetSelectedFilterMode();
+        bool multiMatch = IsMultiMatchEnabled();
+        SearchMatchLogic matchLogic = GetSelectedMatchLogic();
+        IReadOnlyList<string> terms = TextSearchService.ParseSearchTerms(query, multiMatch, comparison);
 
-        if (string.IsNullOrEmpty(query))
+        if (terms.Count == 0)
         {
             ClearSearchState();
-            return;
+            return true;
         }
 
-        using var activity = ViewerTelemetry.Source.StartActivity("TextSearch");
-        activity?.SetTag("query.length", query.Length);
-        activity?.SetTag("match_case", comparison == StringComparison.Ordinal);
+        badge_text_search_count.Visibility = Visibility.Visible;
+        btn_text_search_clear.Visibility = Visibility.Visible;
+        lbl_text_search_count.Text = "…";
+
+        var (completed, searchResult) = await _searchRunner.RunAsync(token =>
+        {
+            using var activity = ViewerTelemetry.Source.StartActivity("TextSearch");
+            activity?.SetTag("query.length", query.Length);
+            activity?.SetTag("query.term_count", terms.Count);
+            activity?.SetTag("match_case", comparison == StringComparison.Ordinal);
+            activity?.SetTag("multi_match", multiMatch);
+            activity?.SetTag("match_logic", matchLogic.ToString());
+            activity?.SetTag("filter_mode", filterMode.ToString());
+
+            TextSearchResult result = TextSearchService.ExecuteSearch(
+                source,
+                terms,
+                filterMode,
+                matchLogic,
+                comparison,
+                cancellationToken: token);
+
+            activity?.SetTag("match.count", result.Matches.Count);
+            return result;
+        });
+
+        if (!completed || searchResult is null || !ReferenceEquals(_source, source))
+        {
+            return false;
+        }
 
         _activeSearchQuery = query;
+        _activeSearchTerms = terms;
         _activeSearchComparison = comparison;
-        _searchMatches = TextSearchService.FindAllMatches(_source, query, comparison);
-        _currentMatchIndex = jumpToFirst && _searchMatches.Count > 0 ? 0 : -1;
+        _activeFilterMode = filterMode;
+        _activeMultiMatch = multiMatch;
+        _activeMatchLogic = matchLogic;
+        _searchMatches = searchResult.Matches;
+        _currentMatchIndex = jumpToFirst && filterMode != SearchFilterMode.ExcludeOnly && _searchMatches.Count > 0 ? 0 : -1;
 
-        activity?.SetTag("match.count", _searchMatches.Count);
+        ApplyTextLineFilter(source, filterMode, searchResult.FilteredLineNumbers);
 
         UpdateSearchVisuals();
+
+        if (filterMode != SearchFilterMode.All)
+        {
+            int visibleCount = _currentLineList?.Count ?? source.LineCount;
+            string modeLabel = filterMode == SearchFilterMode.IncludeOnly ? "Included" : "Excluded";
+            StatusChanged?.Invoke(
+                this,
+                $"{modeLabel} lines matching '{query}' — showing {visibleCount:N0} of {source.LineCount:N0} lines");
+            if (jumpToFirst && filterMode == SearchFilterMode.IncludeOnly && _searchMatches.Count > 0)
+            {
+                NavigateToCurrentMatch();
+            }
+            return true;
+        }
 
         if (_searchMatches.Count == 0)
         {
             StatusChanged?.Invoke(this, $"'{query}' not found");
-            return;
+            return true;
         }
 
         if (jumpToFirst)
@@ -1003,6 +1193,26 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             string capNote = _searchMatches.Count >= TextSearchService.DefaultMaxMatches ? "+" : string.Empty;
             StatusChanged?.Invoke(this, $"Found {_searchMatches.Count:N0}{capNote} match(es) for '{query}' — press F5 to navigate");
         }
+
+        return true;
+    }
+
+    private void ApplyTextLineFilter(ILineIndexedFileSource source, SearchFilterMode filterMode, int[]? filteredLines)
+    {
+        if (filterMode == SearchFilterMode.All)
+        {
+            if (_isListFiltered)
+            {
+                _currentLineList = new VirtualizingTextLineList(source);
+                _isListFiltered = false;
+                lst_text_virtual.ItemsSource = _currentLineList;
+            }
+            return;
+        }
+
+        _currentLineList = new VirtualizingTextLineList(source, filteredLines);
+        _isListFiltered = filteredLines is not null;
+        lst_text_virtual.ItemsSource = _currentLineList;
     }
 
     private void NavigateToCurrentMatch()
@@ -1012,7 +1222,9 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         var match = _searchMatches[_currentMatchIndex];
         UpdateSearchVisuals();
 
-        int itemIndex = match.LineNumber - 1;
+        int itemIndex = _currentLineList is not null
+            ? _currentLineList.IndexOfLineNumber(match.LineNumber)
+            : match.LineNumber - 1;
         if (itemIndex >= 0 && itemIndex < lst_text_virtual.Items.Count)
         {
             lst_text_virtual.SelectedIndex = itemIndex;
@@ -1039,16 +1251,25 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             return;
         }
 
-        string capNote = _searchMatches.Count >= TextSearchService.DefaultMaxMatches ? "+" : string.Empty;
-        lbl_text_search_count.Text = _searchMatches.Count == 0
-            ? "0/0"
-            : _currentMatchIndex >= 0
-                ? $"{_currentMatchIndex + 1}/{_searchMatches.Count}{capNote}"
-                : $"{_searchMatches.Count}{capNote}";
+        if (_activeFilterMode != SearchFilterMode.All && _source is not null)
+        {
+            int visibleCount = _currentLineList?.Count ?? _source.LineCount;
+            lbl_text_search_count.Text = $"{visibleCount:N0}/{_source.LineCount:N0} lines";
+        }
+        else
+        {
+            string capNote = _searchMatches.Count >= TextSearchService.DefaultMaxMatches ? "+" : string.Empty;
+            lbl_text_search_count.Text = _searchMatches.Count == 0
+                ? "0/0"
+                : _currentMatchIndex >= 0
+                    ? $"{_currentMatchIndex + 1}/{_searchMatches.Count}{capNote}"
+                    : $"{_searchMatches.Count}{capNote}";
+        }
 
         int activeLine = 0;
         int activeStart = -1;
-        if (_currentMatchIndex >= 0 && _currentMatchIndex < _searchMatches.Count)
+        if (_activeFilterMode != SearchFilterMode.ExcludeOnly &&
+            _currentMatchIndex >= 0 && _currentMatchIndex < _searchMatches.Count)
         {
             activeLine = _searchMatches[_currentMatchIndex].LineNumber;
             activeStart = _searchMatches[_currentMatchIndex].Start;
@@ -1058,6 +1279,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         SearchContext = new SearchHighlightContext
         {
             Query = _activeSearchQuery,
+            Queries = _activeSearchTerms,
             Comparison = _activeSearchComparison,
             ActiveLineNumber = activeLine,
             ActiveMatchStart = activeStart,
@@ -1069,28 +1291,80 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
     private void ClearSearchState()
     {
+        _searchRunner.Cancel();
         _searchMatches = [];
         _currentMatchIndex = -1;
         _activeSearchQuery = string.Empty;
+        _activeSearchTerms = [];
+        _activeFilterMode = SearchFilterMode.All;
+        if (_source is not null && _isListFiltered)
+        {
+            _currentLineList = new VirtualizingTextLineList(_source);
+            _isListFiltered = false;
+            lst_text_virtual.ItemsSource = _currentLineList;
+        }
         UpdateSearchVisuals();
     }
 
     private void ResetSearchState()
     {
-        txt_text_search.Text = string.Empty;
+        _isResettingSearch = true;
+        try
+        {
+            txt_text_search.Text = string.Empty;
+            if (cmb_text_search_filter_mode is not null)
+            {
+                cmb_text_search_filter_mode.SelectedIndex = 0;
+            }
+            if (chk_text_multi_match is not null)
+            {
+                chk_text_multi_match.IsChecked = false;
+            }
+            if (cmb_text_match_logic is not null)
+            {
+                cmb_text_match_logic.SelectedIndex = 0;
+                cmb_text_match_logic.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally
+        {
+            _isResettingSearch = false;
+        }
         ClearSearchState();
     }
 
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_source is null) return;
-        ExecuteSearch(jumpToFirst: false);
+        if (_isResettingSearch || _source is null) return;
+        _ = ExecuteSearchAsync(jumpToFirst: false);
     }
 
     private void OnSearchMatchCaseChanged(object sender, RoutedEventArgs e)
     {
-        if (_source is null || string.IsNullOrEmpty(txt_text_search.Text)) return;
-        ExecuteSearch(jumpToFirst: false);
+        if (_isResettingSearch || _source is null || string.IsNullOrEmpty(txt_text_search.Text)) return;
+        _ = ExecuteSearchAsync(jumpToFirst: false);
+    }
+
+    private void OnSearchMultiMatchChanged(object sender, RoutedEventArgs e)
+    {
+        if (cmb_text_match_logic is not null)
+        {
+            cmb_text_match_logic.Visibility = IsMultiMatchEnabled() ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (_isResettingSearch || _source is null || string.IsNullOrEmpty(txt_text_search.Text)) return;
+        _ = ExecuteSearchAsync(jumpToFirst: false);
+    }
+
+    private void OnSearchMatchLogicChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isResettingSearch || _source is null || string.IsNullOrEmpty(txt_text_search.Text)) return;
+        _ = ExecuteSearchAsync(jumpToFirst: false);
+    }
+
+    private void OnSearchFilterModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isResettingSearch || _source is null || string.IsNullOrEmpty(txt_text_search.Text)) return;
+        _ = ExecuteSearchAsync(jumpToFirst: false);
     }
 
     private void OnSearchBoxKeyDown(object sender, KeyEventArgs e)
@@ -1128,6 +1402,16 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         else if (e.Key == Key.H && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             ToggleHighlightSelectedLines();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Shift)
+        {
+            _ = ApplyAttentionLinesAsync(AttentionLineApplyMode.Paste);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.I && Keyboard.Modifiers == ModifierKeys.Shift)
+        {
+            _ = ApplyAttentionLinesAsync(AttentionLineApplyMode.Insert);
             e.Handled = true;
         }
     }
@@ -1358,8 +1642,415 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
         if (_source is null || _source.LineCount == 0) return;
         int clamped = Math.Clamp(oneBasedLine, 1, _source.LineCount);
-        lst_text_virtual.SelectedIndex = clamped - 1;
-        lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[clamped - 1]);
+        int itemIndex = _currentLineList is not null
+            ? _currentLineList.IndexOfLineNumber(clamped)
+            : clamped - 1;
+        if (itemIndex < 0 || itemIndex >= lst_text_virtual.Items.Count)
+        {
+            StatusChanged?.Invoke(this, $"Line {clamped:N0} is hidden by the active search filter");
+            return;
+        }
+        lst_text_virtual.SelectedIndex = itemIndex;
+        lst_text_virtual.ScrollIntoView(lst_text_virtual.Items[itemIndex]);
         StatusChanged?.Invoke(this, $"Jumped to line {clamped:N0}");
+    }
+
+    // --- Attention Lines (shared across files with the same name) ---
+
+    public void ReloadAttentionConfig()
+    {
+        if (_source is null || _appDataStore is null)
+        {
+            _attentionConfig = new TextAttentionConfig();
+            _attentionLines.Clear();
+            _attentionSourceLines.Clear();
+            _attentionSummary = null;
+            _resolvedAttentionSourcePath = null;
+            UpdateAttentionBadge();
+            RefreshVisibleHighlights();
+            return;
+        }
+
+        string fileNameKey = TextAttentionService.GetFileNameKey(_source.FilePath);
+        _attentionConfig = _appDataStore.GetTextAttentionConfig(fileNameKey);
+        _attentionLines.Clear();
+        foreach (int lineNum in _attentionConfig.AttentionLines)
+        {
+            if (lineNum > 0) _attentionLines.Add(lineNum);
+        }
+
+        RebuildAttentionComparisonSnapshot();
+        UpdateAttentionBadge();
+        RefreshVisibleHighlights();
+    }
+
+    private void RebuildAttentionComparisonSnapshot()
+    {
+        _attentionSourceLines = [];
+        _resolvedAttentionSourcePath = null;
+        _attentionSummary = null;
+
+        if (_source is null || _attentionLines.Count == 0)
+        {
+            return;
+        }
+
+        string currentPath = Path.GetFullPath(_source.FilePath);
+        string fileNameKey = TextAttentionService.GetFileNameKey(currentPath);
+
+        string? configuredSource = !string.IsNullOrWhiteSpace(_attentionConfig.SourceFilePath)
+            ? Path.GetFullPath(_attentionConfig.SourceFilePath)
+            : null;
+
+        bool isCurrentSource = configuredSource is not null &&
+            string.Equals(configuredSource, currentPath, StringComparison.OrdinalIgnoreCase);
+
+        if (isCurrentSource)
+        {
+            _resolvedAttentionSourcePath = currentPath;
+            _attentionSummary = TextAttentionService.CompareLines(
+                _attentionConfig.AttentionLines,
+                currentPath,
+                isCurrentFileSource: true,
+                getSourceLine: null,
+                getTargetLine: GetTargetLineText);
+            return;
+        }
+
+        // Resolve source: prefer open tab matching configured source; then disk file for configured source;
+        // fallback to another open tab with the same file name if no source is explicitly configured.
+        ILineIndexedFileSource? openSameNameSource = _resolveAttentionSource?.Invoke(fileNameKey, currentPath);
+        string? effectiveSourcePath = configuredSource;
+        ILineIndexedFileSource? sourceToRead = null;
+        bool ownsSource = false;
+
+        if (configuredSource is not null)
+        {
+            if (openSameNameSource is not null &&
+                string.Equals(Path.GetFullPath(openSameNameSource.FilePath), configuredSource, StringComparison.OrdinalIgnoreCase))
+            {
+                sourceToRead = openSameNameSource;
+            }
+            else if (File.Exists(configuredSource))
+            {
+                try
+                {
+                    sourceToRead = PagedTextFileSource.OpenAsync(configuredSource).GetAwaiter().GetResult();
+                    ownsSource = true;
+                }
+                catch
+                {
+                    sourceToRead = null;
+                }
+            }
+        }
+        else if (openSameNameSource is not null)
+        {
+            sourceToRead = openSameNameSource;
+            effectiveSourcePath = Path.GetFullPath(openSameNameSource.FilePath);
+        }
+
+        try
+        {
+            if (sourceToRead is not null)
+            {
+                _resolvedAttentionSourcePath = effectiveSourcePath;
+                foreach (int lineNum in _attentionLines)
+                {
+                    if (lineNum >= 1 && lineNum <= sourceToRead.LineCount)
+                    {
+                        _attentionSourceLines[lineNum] = sourceToRead.GetLine(lineNum).Text;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (ownsSource)
+            {
+                sourceToRead?.Dispose();
+            }
+        }
+
+        _attentionSummary = TextAttentionService.CompareLines(
+            _attentionConfig.AttentionLines,
+            _resolvedAttentionSourcePath,
+            isCurrentFileSource: false,
+            getSourceLine: _resolvedAttentionSourcePath is not null
+                ? n => _attentionSourceLines.TryGetValue(n, out string? txt) ? txt : null
+                : null,
+            getTargetLine: GetTargetLineText);
+    }
+
+    private string? GetTargetLineText(int oneBasedLine)
+    {
+        if (_source is null || oneBasedLine < 1 || oneBasedLine > _source.LineCount)
+        {
+            return null;
+        }
+        return _source.GetLine(oneBasedLine).Text;
+    }
+
+    private void UpdateAttentionBadge()
+    {
+        bool hasLines = _attentionLines.Count > 0;
+        badge_text_attention_status.Visibility = hasLines ? Visibility.Visible : Visibility.Collapsed;
+        bool canApply = hasLines && _attentionSummary is { IsCurrentFileSource: false, SourceFilePath: not null };
+        btn_text_attention_paste.Visibility = canApply ? Visibility.Visible : Visibility.Collapsed;
+        btn_text_attention_insert.Visibility = canApply ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!hasLines) return;
+
+        if (_attentionSummary is null)
+        {
+            lbl_text_attention_status.Text = $"Attn: {_attentionLines.Count}";
+            badge_text_attention_status.ToolTip = "Attention Lines configured";
+            return;
+        }
+
+        if (_attentionSummary.IsCurrentFileSource)
+        {
+            lbl_text_attention_status.Text = $"Attn: {_attentionSummary.TotalAttentionLines} (Source)";
+            badge_text_attention_status.ToolTip = $"Attention Lines: {TextAttentionService.FormatLineNumbersSpec(_attentionConfig.AttentionLines)}\nThis file is the source.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_attentionSummary.SourceFilePath))
+        {
+            lbl_text_attention_status.Text = $"Attn: {_attentionSummary.TotalAttentionLines} (No source)";
+            badge_text_attention_status.ToolTip = "No source file set or open with the same name. Right-click or click 'Attention Lines' to set one.";
+            return;
+        }
+
+        string sourceLabel = Path.GetFileName(Path.GetDirectoryName(_attentionSummary.SourceFilePath) ?? string.Empty);
+        if (string.IsNullOrEmpty(sourceLabel)) sourceLabel = _attentionSummary.SourceFilePath;
+
+        if (_attentionSummary.DifferentCount == 0 && _attentionSummary.MissingInTargetCount == 0 && _attentionSummary.MissingInSourceCount == 0)
+        {
+            lbl_text_attention_status.Text = $"Attn: {_attentionSummary.MatchedCount}/{_attentionSummary.TotalAttentionLines} match";
+        }
+        else
+        {
+            var parts = new List<string>();
+            if (_attentionSummary.MatchedCount > 0) parts.Add($"{_attentionSummary.MatchedCount} match");
+            if (_attentionSummary.DifferentCount > 0) parts.Add($"{_attentionSummary.DifferentCount} diff");
+            if (_attentionSummary.MissingInTargetCount > 0) parts.Add($"{_attentionSummary.MissingInTargetCount} missing");
+            lbl_text_attention_status.Text = $"Attn: {string.Join(", ", parts)}";
+        }
+
+        badge_text_attention_status.ToolTip =
+            $"Attention Lines: {TextAttentionService.FormatLineNumbersSpec(_attentionConfig.AttentionLines)}\n" +
+            $"Source: {_attentionSummary.SourceFilePath}\n" +
+            "Shift+V: Paste (overwrite) by line index\n" +
+            "Shift+I: Insert by line index";
+    }
+
+    private void SaveAttentionConfig(TextAttentionConfig updated)
+    {
+        if (_source is null || _appDataStore is null) return;
+        string fileNameKey = TextAttentionService.GetFileNameKey(_source.FilePath);
+        _appDataStore.SaveTextAttentionConfig(fileNameKey, updated);
+        ReloadAttentionConfig();
+        AttentionConfigChanged?.Invoke(this, fileNameKey);
+    }
+
+    private void OnConfigureAttentionLinesClick(object sender, RoutedEventArgs e)
+    {
+        if (_source is null || _appDataStore is null) return;
+        var dialog = new AttentionLinesDialog(_source.FilePath, _attentionConfig)
+        {
+            Owner = Window.GetWindow(this)
+        };
+        if (dialog.ShowDialog() == true)
+        {
+            SaveAttentionConfig(dialog.ResultConfig);
+            StatusChanged?.Invoke(
+                this,
+                dialog.ResultConfig.AttentionLines.Count == 0
+                    ? "Cleared Attention Lines"
+                    : $"Attention Lines updated ({dialog.ResultConfig.AttentionLines.Count} line(s): {TextAttentionService.FormatLineNumbersSpec(dialog.ResultConfig.AttentionLines)})");
+        }
+    }
+
+    private void OnToggleAttentionLinesClick(object sender, RoutedEventArgs e)
+    {
+        if (_source is null || _appDataStore is null) return;
+        var selected = lst_text_virtual.SelectedItems.OfType<TextLine>().Select(l => l.LineNumber).Distinct().ToList();
+        if (selected.Count == 0)
+        {
+            StatusChanged?.Invoke(this, "Select one or more lines to toggle Attention Lines");
+            return;
+        }
+
+        var nextLines = new SortedSet<int>(_attentionConfig.AttentionLines);
+        bool allPresent = selected.All(n => nextLines.Contains(n));
+        foreach (int n in selected)
+        {
+            if (allPresent) nextLines.Remove(n);
+            else nextLines.Add(n);
+        }
+
+        // If adding attention lines and no source file is configured yet, keep source null
+        // (user can explicitly set source or compare with another open same-name tab).
+        SaveAttentionConfig(new TextAttentionConfig
+        {
+            AttentionLines = [.. nextLines],
+            SourceFilePath = _attentionConfig.SourceFilePath
+        });
+
+        StatusChanged?.Invoke(this, allPresent
+            ? $"Removed {selected.Count} line(s) from Attention Lines"
+            : $"Added {selected.Count} line(s) to Attention Lines");
+    }
+
+    private void OnSetAsAttentionSourceClick(object sender, RoutedEventArgs e)
+    {
+        if (_source is null || _appDataStore is null) return;
+        string fullPath = Path.GetFullPath(_source.FilePath);
+        SaveAttentionConfig(new TextAttentionConfig
+        {
+            AttentionLines = [.. _attentionConfig.AttentionLines],
+            SourceFilePath = fullPath
+        });
+        StatusChanged?.Invoke(this, $"Set Attention Source to: {fullPath}");
+    }
+
+    private void OnClearAttentionLinesClick(object sender, RoutedEventArgs e)
+    {
+        if (_source is null || _appDataStore is null) return;
+        SaveAttentionConfig(new TextAttentionConfig
+        {
+            AttentionLines = [],
+            SourceFilePath = _attentionConfig.SourceFilePath
+        });
+        StatusChanged?.Invoke(this, "Cleared Attention Lines for this file name");
+    }
+
+    private void OnPasteAttentionLinesClick(object sender, RoutedEventArgs e) =>
+        _ = ApplyAttentionLinesAsync(AttentionLineApplyMode.Paste);
+
+    private void OnInsertAttentionLinesClick(object sender, RoutedEventArgs e) =>
+        _ = ApplyAttentionLinesAsync(AttentionLineApplyMode.Insert);
+
+    public async Task ApplyAttentionLinesAsync(AttentionLineApplyMode mode)
+    {
+        if (_source is null) return;
+
+        if (_attentionLines.Count == 0)
+        {
+            StatusChanged?.Invoke(this, "No Attention Lines configured for this file name");
+            return;
+        }
+
+        // Ensure latest source snapshot before applying
+        RebuildAttentionComparisonSnapshot();
+
+        if (_attentionSummary?.IsCurrentFileSource == true)
+        {
+            StatusChanged?.Invoke(this, "Current file is the Attention Source — open a target file with the same name to paste/insert");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_resolvedAttentionSourcePath) || _attentionSourceLines.Count == 0)
+        {
+            StatusChanged?.Invoke(this, "No Attention Source lines available — set a source file or open a source tab with the same name");
+            return;
+        }
+
+        string actionLabel = mode == AttentionLineApplyMode.Paste ? "Pasted" : "Inserted";
+
+        if (_isEditMode)
+        {
+            var result = TextAttentionService.ApplyAttentionLines(
+                txt_text_editor.Text,
+                _attentionConfig.AttentionLines,
+                n => _attentionSourceLines.TryGetValue(n, out string? txt) ? txt : null,
+                mode);
+
+            if (result.AppliedCount == 0)
+            {
+                StatusChanged?.Invoke(this, "No matching source lines found to apply");
+                return;
+            }
+
+            txt_text_editor.Text = result.UpdatedText;
+            string padSuffix = result.PaddedBlankLines > 0 ? $" (padded {result.PaddedBlankLines} blank line(s))" : string.Empty;
+            StatusChanged?.Invoke(this, $"{actionLabel} {result.AppliedCount} attention line(s) into editor (unsaved){padSuffix}");
+            return;
+        }
+
+        try
+        {
+            string targetPath = _source.FilePath;
+            var doc = await _textDocumentService.LoadForEditAsync(targetPath);
+            var result = TextAttentionService.ApplyAttentionLines(
+                doc.Text,
+                _attentionConfig.AttentionLines,
+                n => _attentionSourceLines.TryGetValue(n, out string? txt) ? txt : null,
+                mode);
+
+            if (result.AppliedCount == 0)
+            {
+                StatusChanged?.Invoke(this, "No matching source lines found to apply");
+                return;
+            }
+
+            var updatedDoc = doc with { Text = result.UpdatedText };
+            await _textDocumentService.SaveAsync(updatedDoc, targetPath);
+
+            // Notify MainWindow so it reloads the paged source and refreshes same-name tabs
+            FileSaved?.Invoke(this, targetPath);
+            ReloadAttentionConfig();
+
+            string padSuffix = result.PaddedBlankLines > 0 ? $" (padded {result.PaddedBlankLines} blank line(s))" : string.Empty;
+            StatusChanged?.Invoke(this, $"{actionLabel} {result.AppliedCount} attention line(s) from '{Path.GetFileName(Path.GetDirectoryName(_resolvedAttentionSourcePath) ?? string.Empty)}/{Path.GetFileName(_resolvedAttentionSourcePath)}'{padSuffix}");
+        }
+        catch (Exception ex)
+        {
+            StatusChanged?.Invoke(this, $"Failed to apply Attention Lines: {ex.Message}");
+            MessageBox.Show(
+                Window.GetWindow(this),
+                ex.Message,
+                "Attention Lines Error",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    public void JumpToLine(int oneBasedLine) => JumpToSqlLine(oneBasedLine);
+
+    private void ScheduleMaxLineLengthScan(ILineIndexedFileSource source)
+    {
+        int version = ++_maxLineScanVersion;
+        if (source.LineCount <= 0)
+        {
+            UpdateMaxLineInfo(new MaxLineLengthInfo(0, 0));
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var info = TextLineStatsService.ComputeMaxLineLength(source);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (version == _maxLineScanVersion && ReferenceEquals(_source, source))
+                    {
+                        UpdateMaxLineInfo(info);
+                    }
+                });
+            }
+            catch
+            {
+                // Source may be disposed while switching/closing tabs.
+            }
+        });
+    }
+
+    private void UpdateMaxLineInfo(MaxLineLengthInfo? info)
+    {
+        MaxLineInfo = info;
+        MaxLineInfoChanged?.Invoke(this, info);
     }
 }

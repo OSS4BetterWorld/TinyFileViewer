@@ -122,6 +122,7 @@ public partial class MainWindow : Window
             }
         };
         ctrl_doc_center.CompareFilesRequested += (_, pair) => OpenCompareTab(pair.LeftPath, pair.RightPath);
+        ctrl_doc_center.RenameFilesRequested += async (_, paths) => await RenameFilesAsync(paths);
         ctrl_doc_center.StatusChanged += (_, msg) => lbl_status_message.Text = msg;
         ctrl_doc_center.PinnedFilesChanged += (_, _) => RenderTabStrip();
     }
@@ -224,6 +225,66 @@ public partial class MainWindow : Window
         return "Compare Files";
     }
 
+    private void OpenCompareGroupFromTab(DocumentTab targetTab, CompareGroupMode mode)
+    {
+        var openPaths = _tabs
+            .Where(t => !t.IsCompare && !string.IsNullOrWhiteSpace(t.FilePath))
+            .Select(t => t.FilePath)
+            .ToList();
+
+        var selected = CompareTargetSelector.SelectFiles(openPaths, targetTab.FilePath, mode, _fileTypeDetector);
+        string modeLabel = CompareTargetSelector.GetModeDisplayName(mode, targetTab.FilePath, _fileTypeDetector);
+
+        if (selected.Count < 2)
+        {
+            lbl_status_message.Text = $"Need at least 2 open files for Compare All ({modeLabel})";
+            return;
+        }
+
+        OpenMultiCompareTab(selected, targetTab.FilePath, modeLabel);
+    }
+
+    public void OpenMultiCompareTab(IReadOnlyList<string> filePaths, string baselinePath, string modeLabel)
+    {
+        var ordered = MultiFileCompareService.OrderWithBaselineFirst(baselinePath, filePaths);
+        if (ordered.Count < 2)
+        {
+            lbl_status_message.Text = "Need at least 2 files to compare";
+            return;
+        }
+
+        var multiCtrl = new MultiFileCompareControl();
+        multiCtrl.ClickToCopyEnabled = btn_click_to_copy.IsChecked == true;
+        multiCtrl.Initialize(_fileCompareService, _fileTypeDetector, _clipboardService, ordered, ordered[0], modeLabel);
+
+        string title = $"Compare {modeLabel} ({ordered.Count})";
+        var tab = new DocumentTab
+        {
+            FilePath = string.Empty,
+            Kind = FileKind.Unknown,
+            ViewerControl = multiCtrl,
+            IsCompare = true,
+            DisplayTitle = title,
+            LastStatus = $"Comparing {ordered.Count} files ({modeLabel})"
+        };
+
+        multiCtrl.StatusChanged += (_, msg) =>
+        {
+            tab.LastStatus = msg;
+            if (!_showingHome && _activeTab == tab)
+            {
+                lbl_status_message.Text = msg;
+                lbl_file_path.Text = $"Compare Mode ({multiCtrl.ModeLabel}) — {multiCtrl.FilePaths.Count} files";
+                UpdateWindowTitleForTab(tab);
+            }
+        };
+
+        multiCtrl.OpenPairCompareRequested += (_, pair) => OpenCompareTab(pair.LeftPath, pair.RightPath);
+
+        _tabs.Add(tab);
+        ActivateTab(tab);
+    }
+
     public async Task OpenFileAsync(string filePath)
     {
         if (!File.Exists(filePath))
@@ -324,7 +385,15 @@ public partial class MainWindow : Window
                     var textSource = await PagedTextFileSource.OpenAsync(fullPath);
                     source = textSource;
                     var codeViewer = new TextFileViewerControl();
-                    codeViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: true, textDocumentService: _textDocumentService);
+                    codeViewer.LoadSource(
+                        textSource,
+                        _clipboardService,
+                        syntaxHighlighter: _syntaxHighlighter,
+                        autoDetectSyntax: true,
+                        textDocumentService: _textDocumentService,
+                        appDataStore: _appDataStore,
+                        resolveAttentionSource: ResolveOpenAttentionSource);
+                    codeViewer.AttentionConfigChanged += (_, fileNameKey) => RefreshAttentionLinesForFileName(fileNameKey);
                     viewerControl = codeViewer;
                     break;
                 }
@@ -333,7 +402,15 @@ public partial class MainWindow : Window
                     var textSource = await PagedTextFileSource.OpenAsync(fullPath);
                     source = textSource;
                     var textViewer = new TextFileViewerControl();
-                    textViewer.LoadSource(textSource, _clipboardService, syntaxHighlighter: _syntaxHighlighter, autoDetectSyntax: false, textDocumentService: _textDocumentService);
+                    textViewer.LoadSource(
+                        textSource,
+                        _clipboardService,
+                        syntaxHighlighter: _syntaxHighlighter,
+                        autoDetectSyntax: false,
+                        textDocumentService: _textDocumentService,
+                        appDataStore: _appDataStore,
+                        resolveAttentionSource: ResolveOpenAttentionSource);
+                    textViewer.AttentionConfigChanged += (_, fileNameKey) => RefreshAttentionLinesForFileName(fileNameKey);
                     viewerControl = textViewer;
                     break;
                 }
@@ -356,6 +433,17 @@ public partial class MainWindow : Window
                     if (!_showingHome && _activeTab == tab)
                     {
                         lbl_status_message.Text = msg;
+                    }
+                };
+            }
+
+            if (viewerControl is TextFileViewerControl textInfoViewer)
+            {
+                textInfoViewer.MaxLineInfoChanged += (_, info) =>
+                {
+                    if (!_showingHome && _activeTab == tab)
+                    {
+                        UpdateStatusMaxLineInfo(info);
                     }
                 };
             }
@@ -418,11 +506,16 @@ public partial class MainWindow : Window
                 ? "Compare Mode"
                 : $"{cmp.LeftPath ?? "?"}  ⇄  {cmp.RightPath ?? "?"}";
         }
+        else if (tab.IsCompare && tab.ViewerControl is MultiFileCompareControl multiCmp)
+        {
+            lbl_file_path.Text = $"Compare Mode ({multiCmp.ModeLabel}) — {multiCmp.FilePaths.Count} files";
+        }
         else
         {
             lbl_file_path.Text = tab.FilePath;
         }
         lbl_status_message.Text = tab.LastStatus;
+        UpdateStatusMaxLineInfo(tab.ViewerControl is TextFileViewerControl tv ? tv.MaxLineInfo : null);
         UpdateWindowTitleForTab(tab);
         SyncEditModeButton(tab);
 
@@ -464,6 +557,7 @@ public partial class MainWindow : Window
             tab.Source?.Dispose();
             tab.Source = newSource;
             textViewer.RefreshViewSource(newSource);
+            RefreshAttentionLinesForFileName(TextAttentionService.GetFileNameKey(fullSaved));
         }
         else if (tab.ViewerControl is MarkdownViewerControl mdViewer)
         {
@@ -512,6 +606,203 @@ public partial class MainWindow : Window
         RenderTabStrip();
     }
 
+    private async Task RenameFilesAsync(IReadOnlyList<string> filePaths)
+    {
+        var distinct = filePaths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(Path.GetFullPath)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (distinct.Count == 0) return;
+
+        if (distinct.Count == 1)
+        {
+            string oldPath = distinct[0];
+            if (!File.Exists(oldPath))
+            {
+                lbl_status_message.Text = $"File not found: {oldPath}";
+                MessageBox.Show(this, $"File not found:\n{oldPath}", "Rename File", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var dialog = new FileRenameDialog(oldPath) { Owner = this };
+            if (dialog.ShowDialog() != true || string.IsNullOrWhiteSpace(dialog.SingleNewFileName))
+            {
+                return;
+            }
+
+            var result = await ExecuteRenameWithOpenTabHandlingAsync(oldPath, dialog.SingleNewFileName);
+            if (!result.Success)
+            {
+                lbl_status_message.Text = $"Rename failed: {result.ErrorMessage}";
+                MessageBox.Show(this, result.ErrorMessage ?? "Unknown error", "Rename Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            string oldName = Path.GetFileName(result.OldPath);
+            string newName = Path.GetFileName(result.NewPath);
+            ctrl_doc_center.Refresh();
+            RenderTabStrip();
+            lbl_status_message.Text = $"Renamed '{oldName}' → '{newName}'";
+            ShowToastNotification("File Renamed", $"'{oldName}' → '{newName}'");
+            return;
+        }
+
+        // Batch rename mode (2+ files)
+        var batchDialog = new FileRenameDialog(distinct) { Owner = this };
+        if (batchDialog.ShowDialog() != true || batchDialog.BatchItemsToRename.Count == 0)
+        {
+            return;
+        }
+
+        int successCount = 0;
+        var failures = new List<string>();
+        foreach (var item in batchDialog.BatchItemsToRename)
+        {
+            var result = await ExecuteRenameWithOpenTabHandlingAsync(item.OldPath, item.NewFileName);
+            if (result.Success)
+            {
+                successCount++;
+            }
+            else
+            {
+                failures.Add($"{item.OldFileName}: {result.ErrorMessage}");
+            }
+        }
+
+        ctrl_doc_center.Refresh();
+        RenderTabStrip();
+
+        if (failures.Count == 0)
+        {
+            lbl_status_message.Text = $"Renamed {successCount} file(s)";
+            ShowToastNotification("Batch Rename Complete", $"Renamed {successCount} file(s) on disk.");
+        }
+        else
+        {
+            lbl_status_message.Text = $"Renamed {successCount} file(s), {failures.Count} failed";
+            MessageBox.Show(
+                this,
+                $"Renamed {successCount} file(s).\n\nFailed:\n" + string.Join("\n", failures.Take(10)),
+                "Batch Rename Completed with Errors",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task<FileRenameResult> ExecuteRenameWithOpenTabHandlingAsync(string oldPath, string newFileName)
+    {
+        string fullOld = Path.GetFullPath(oldPath);
+        var openTab = _tabs.FirstOrDefault(t =>
+            !t.IsCompare && string.Equals(t.FilePath, fullOld, StringComparison.OrdinalIgnoreCase));
+
+        if (openTab is not null && openTab.ViewerControl is IEditableDocumentControl editable && editable.HasUnsavedChanges)
+        {
+            ActivateTab(openTab);
+            if (!await editable.ConfirmDiscardOrSaveAsync())
+            {
+                return new FileRenameResult(false, fullOld, string.Empty, "Rename cancelled due to unsaved changes.");
+            }
+        }
+
+        if (openTab?.ViewerControl is PdfViewerControl pdfBefore)
+        {
+            pdfBefore.PrepareForRename();
+        }
+
+        var result = FileRenameService.RenameOnDisk(fullOld, newFileName);
+        if (!result.Success)
+        {
+            // Restore PDF preview if rename failed
+            if (openTab?.ViewerControl is PdfViewerControl pdfRestore)
+            {
+                await pdfRestore.LoadFileAsync(fullOld);
+            }
+            return result;
+        }
+
+        _appDataStore.UpdateFilePath(result.OldPath, result.NewPath);
+
+        if (openTab is not null)
+        {
+            await RebindOpenTabAfterRenameAsync(openTab, result.OldPath, result.NewPath);
+        }
+
+        return result;
+    }
+
+    private async Task RebindOpenTabAfterRenameAsync(DocumentTab tab, string oldPath, string newPath)
+    {
+        string fullNew = Path.GetFullPath(newPath);
+        tab.FilePath = fullNew;
+
+        try
+        {
+            if (tab.Kind == FileKind.Image)
+            {
+                _imageCache.Invalidate(oldPath);
+                _imageCache.Invalidate(fullNew);
+                if (tab.ViewerControl is ImageViewerControl imgViewer)
+                {
+                    imgViewer.UpdateFilePath(fullNew);
+                }
+            }
+            else if (tab.ViewerControl is TextFileViewerControl textViewer)
+            {
+                var newSource = await PagedTextFileSource.OpenAsync(fullNew);
+                tab.Source?.Dispose();
+                tab.Source = newSource;
+                textViewer.RefreshViewSource(newSource);
+                RefreshAttentionLinesForFileName(TextAttentionService.GetFileNameKey(fullNew));
+            }
+            else if (tab.ViewerControl is MarkdownViewerControl mdViewer)
+            {
+                var newSource = await PagedTextFileSource.OpenAsync(fullNew);
+                tab.Source?.Dispose();
+                tab.Source = newSource;
+                await mdViewer.RefreshViewSourceAsync(newSource);
+            }
+            else if (tab.ViewerControl is HtmlViewerControl htmlViewer)
+            {
+                var newSource = await PagedTextFileSource.OpenAsync(fullNew);
+                tab.Source?.Dispose();
+                tab.Source = newSource;
+                await htmlViewer.RefreshViewSourceAsync(newSource);
+            }
+            else if (tab.ViewerControl is CsvViewerControl csvViewer)
+            {
+                var newTextSource = await PagedTextFileSource.OpenAsync(fullNew);
+                var newCsvSource = new VirtualizedCsvSource(newTextSource, _csvParser);
+                tab.Source?.Dispose();
+                tab.Source = newCsvSource;
+                csvViewer.RefreshViewSource(newCsvSource, newTextSource);
+            }
+            else if (tab.ViewerControl is PdfViewerControl pdfViewer)
+            {
+                await pdfViewer.LoadFileAsync(fullNew);
+            }
+            else if (tab.ViewerControl is SqliteViewerControl sqliteViewer)
+            {
+                await sqliteViewer.LoadDatabaseAsync(fullNew, _sqliteReader, _clipboardService);
+            }
+            else if (tab.ViewerControl is XlsxViewerControl xlsxViewer)
+            {
+                xlsxViewer.UpdateFilePath(fullNew);
+            }
+        }
+        catch (Exception ex)
+        {
+            tab.LastStatus = $"Renamed to {Path.GetFileName(fullNew)} (refresh warning: {ex.Message})";
+        }
+
+        if (!_showingHome && _activeTab == tab)
+        {
+            lbl_file_path.Text = fullNew;
+            UpdateWindowTitleForTab(tab);
+        }
+    }
+
     private void ShowToastNotification(string title, string message, int durationSeconds = 3)
     {
         lbl_toast_title.Text = title;
@@ -547,6 +838,7 @@ public partial class MainWindow : Window
         badge_file_kind.Visibility = Visibility.Collapsed;
         lbl_file_path.Text = "Document Center";
         lbl_status_message.Text = _tabs.Count == 0 ? "Ready" : $"{_tabs.Count} open tab(s)";
+        UpdateStatusMaxLineInfo(null);
         Title = "Tiny File Viewer — Document Center";
         SyncEditModeButton(null);
 
@@ -663,7 +955,20 @@ public partial class MainWindow : Window
 
             if (!tab.IsCompare)
             {
+                var openPaths = _tabs
+                    .Where(t => !t.IsCompare && !string.IsNullOrWhiteSpace(t.FilePath))
+                    .Select(t => t.FilePath)
+                    .ToList();
+                var allMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.All, _fileTypeDetector);
+                var sameTypeMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.SameType, _fileTypeDetector);
+                var sameNameMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.SameName, _fileTypeDetector);
+
                 var tabMenu = new ContextMenu();
+                var renameFileItem = new MenuItem { Header = "Rename File..." };
+                renameFileItem.Click += async (_, _) => await RenameFilesAsync([tab.FilePath]);
+                tabMenu.Items.Add(renameFileItem);
+                tabMenu.Items.Add(new Separator());
+
                 var compareWithItem = new MenuItem { Header = "Compare with..." };
                 compareWithItem.Click += (_, _) => OpenCompareTab(tab.FilePath, null);
                 tabMenu.Items.Add(compareWithItem);
@@ -677,6 +982,43 @@ public partial class MainWindow : Window
                     compareWithActiveItem.Click += (_, _) => OpenCompareTab(activeDoc.FilePath, tab.FilePath);
                     tabMenu.Items.Add(compareWithActiveItem);
                 }
+
+                tabMenu.Items.Add(new Separator());
+
+                var compareAllItem = new MenuItem
+                {
+                    Header = $"Compare All ({allMatches.Count})",
+                    IsEnabled = allMatches.Count >= 2,
+                    ToolTip = allMatches.Count >= 2
+                        ? $"Compare all {allMatches.Count} opened files at once"
+                        : "Open at least 2 files to compare all"
+                };
+                compareAllItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.All);
+                tabMenu.Items.Add(compareAllItem);
+
+                FileKind targetKind = _fileTypeDetector.Detect(tab.FilePath);
+                var compareSameTypeItem = new MenuItem
+                {
+                    Header = $"Compare All Same Type ({sameTypeMatches.Count})",
+                    IsEnabled = sameTypeMatches.Count >= 2,
+                    ToolTip = sameTypeMatches.Count >= 2
+                        ? $"Compare all {sameTypeMatches.Count} opened {targetKind} files at once"
+                        : $"Open at least 2 {targetKind} files to compare"
+                };
+                compareSameTypeItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.SameType);
+                tabMenu.Items.Add(compareSameTypeItem);
+
+                string targetName = Path.GetFileName(tab.FilePath);
+                var compareSameNameItem = new MenuItem
+                {
+                    Header = $"Compare All Same Name ({sameNameMatches.Count})",
+                    IsEnabled = sameNameMatches.Count >= 2,
+                    ToolTip = sameNameMatches.Count >= 2
+                        ? $"Compare all {sameNameMatches.Count} opened files named '{targetName}' at once"
+                        : $"Open at least 2 files named '{targetName}' to compare"
+                };
+                compareSameNameItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.SameName);
+                tabMenu.Items.Add(compareSameNameItem);
 
                 pill.ContextMenu = tabMenu;
             }
@@ -811,6 +1153,27 @@ public partial class MainWindow : Window
             return;
         }
 
+        if ((e.Key == Key.PageDown || e.Key == Key.PageUp) &&
+            Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
+            _tabs.Count > 0)
+        {
+            e.Handled = true;
+            bool forward = e.Key == Key.PageDown;
+            if (_showingHome || _activeTab is null)
+            {
+                ActivateTab(forward ? _tabs[0] : _tabs[^1]);
+            }
+            else if (_tabs.Count > 1)
+            {
+                int currentIndex = _tabs.IndexOf(_activeTab);
+                int nextIndex = forward
+                    ? (currentIndex + 1) % _tabs.Count
+                    : (currentIndex - 1 + _tabs.Count) % _tabs.Count;
+                ActivateTab(_tabs[nextIndex]);
+            }
+            return;
+        }
+
         if (e.Key == Key.W &&
             Keyboard.Modifiers.HasFlag(ModifierKeys.Control) &&
             Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
@@ -829,6 +1192,13 @@ public partial class MainWindow : Window
 
         if (_showingHome)
         {
+            if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                if (ctrl_doc_center.TryRequestRenameSelected())
+                {
+                    e.Handled = true;
+                }
+            }
             return;
         }
 
@@ -836,6 +1206,13 @@ public partial class MainWindow : Window
         {
             e.Handled = true;
             compareViewer.NavigateDiff(!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            return;
+        }
+
+        if (_activeTab?.ViewerControl is MultiFileCompareControl multiCompareViewer && e.Key == Key.F7)
+        {
+            e.Handled = true;
+            multiCompareViewer.NavigateDiff(!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
             return;
         }
 
@@ -853,6 +1230,23 @@ public partial class MainWindow : Window
                 textViewer.NavigateSearch(!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
                 return;
             }
+            if (Keyboard.Modifiers == ModifierKeys.Shift &&
+                !textViewer.IsEditMode &&
+                Keyboard.FocusedElement is not TextBox)
+            {
+                if (e.Key == Key.V)
+                {
+                    e.Handled = true;
+                    await textViewer.ApplyAttentionLinesAsync(AttentionLineApplyMode.Paste);
+                    return;
+                }
+                if (e.Key == Key.I)
+                {
+                    e.Handled = true;
+                    await textViewer.ApplyAttentionLinesAsync(AttentionLineApplyMode.Insert);
+                    return;
+                }
+            }
         }
 
         if (_activeTab?.ViewerControl is not IEditableDocumentControl editable)
@@ -860,7 +1254,16 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.Key == Key.E && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        if (e.Key == Key.F2 && Keyboard.Modifiers == ModifierKeys.None)
+        {
+            e.Handled = true;
+            if (!editable.IsEditMode)
+            {
+                await editable.SetEditModeAsync(true);
+                SyncEditModeButton(_activeTab);
+            }
+        }
+        else if (e.Key == Key.E && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
         {
             e.Handled = true;
             await editable.SetEditModeAsync(!editable.IsEditMode);
@@ -876,6 +1279,81 @@ public partial class MainWindow : Window
             else
             {
                 await editable.SaveAsync();
+            }
+        }
+    }
+
+    private void UpdateStatusMaxLineInfo(MaxLineLengthInfo? info)
+    {
+        if (info is null || info.Value.LineNumber <= 0)
+        {
+            lbl_status_max_line.Visibility = Visibility.Collapsed;
+            lbl_status_max_line.Text = string.Empty;
+            return;
+        }
+
+        lbl_status_max_line.Text = $"Max line: {info.Value.Length:N0} chars (Ln {info.Value.LineNumber:N0})";
+        lbl_status_max_line.Visibility = Visibility.Visible;
+    }
+
+    private void OnStatusMaxLineClick(object sender, MouseButtonEventArgs e)
+    {
+        if (!_showingHome &&
+            _activeTab?.ViewerControl is TextFileViewerControl tv &&
+            tv.MaxLineInfo is { LineNumber: > 0 } info)
+        {
+            tv.JumpToLine(info.LineNumber);
+        }
+    }
+
+    private ILineIndexedFileSource? ResolveOpenAttentionSource(string fileNameKey, string excludeFilePath)
+    {
+        if (string.IsNullOrWhiteSpace(fileNameKey)) return null;
+
+        string normalizedExclude = Path.GetFullPath(excludeFilePath);
+        var config = _appDataStore.GetTextAttentionConfig(fileNameKey);
+        string? configuredSource = !string.IsNullOrWhiteSpace(config.SourceFilePath)
+            ? Path.GetFullPath(config.SourceFilePath)
+            : null;
+
+        // First prefer an open tab matching the explicitly configured source path
+        if (configuredSource is not null)
+        {
+            foreach (var tab in _tabs)
+            {
+                if (tab.IsCompare || tab.ViewerControl is not TextFileViewerControl tv || tv.CurrentSource is null) continue;
+                if (string.Equals(Path.GetFullPath(tab.FilePath), configuredSource, StringComparison.OrdinalIgnoreCase))
+                {
+                    return tv.CurrentSource;
+                }
+            }
+        }
+
+        // Otherwise fallback to any other open text tab with the same file name
+        foreach (var tab in _tabs)
+        {
+            if (tab.IsCompare || tab.ViewerControl is not TextFileViewerControl tv || tv.CurrentSource is null) continue;
+            string tabFull = Path.GetFullPath(tab.FilePath);
+            if (string.Equals(tabFull, normalizedExclude, StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.Equals(TextAttentionService.GetFileNameKey(tabFull), fileNameKey, StringComparison.OrdinalIgnoreCase))
+            {
+                return tv.CurrentSource;
+            }
+        }
+
+        return null;
+    }
+
+    private void RefreshAttentionLinesForFileName(string fileNameKey)
+    {
+        if (string.IsNullOrWhiteSpace(fileNameKey)) return;
+
+        foreach (var tab in _tabs)
+        {
+            if (tab.IsCompare || tab.ViewerControl is not TextFileViewerControl tv) continue;
+            if (string.Equals(TextAttentionService.GetFileNameKey(tab.FilePath), fileNameKey, StringComparison.OrdinalIgnoreCase))
+            {
+                tv.ReloadAttentionConfig();
             }
         }
     }

@@ -25,6 +25,7 @@ public sealed class SyntaxHighlightContext
 public sealed class SearchHighlightContext
 {
     public string Query { get; set; } = string.Empty;
+    public IReadOnlyList<string>? Queries { get; set; }
     public StringComparison Comparison { get; set; } = StringComparison.OrdinalIgnoreCase;
     public int ActiveLineNumber { get; set; }
     public int ActiveMatchStart { get; set; } = -1;
@@ -99,7 +100,10 @@ public sealed class SyntaxHighlightedLineTextBlock : TextBlock
         var searchCtx = SearchContext;
 
         bool hasSyntax = ctx is not null && ctx.Language.Id != ctx.Highlighter.PlainLanguage.Id;
-        bool hasSearch = searchCtx is not null && !string.IsNullOrEmpty(searchCtx.Query);
+        IReadOnlyList<string>? effectiveQueries = searchCtx?.Queries is { Count: > 0 }
+            ? searchCtx.Queries
+            : !string.IsNullOrEmpty(searchCtx?.Query) ? [searchCtx.Query] : null;
+        bool hasSearch = effectiveQueries is not null;
 
         if ((!hasSyntax && !hasSearch) || string.IsNullOrEmpty(text))
         {
@@ -109,7 +113,7 @@ public sealed class SyntaxHighlightedLineTextBlock : TextBlock
         }
 
         IReadOnlyList<TextMatchSpan>? matches = hasSearch
-            ? TextSearchService.FindMatchesInLine(text, searchCtx!.Query, searchCtx.Comparison)
+            ? TextSearchService.FindMatchesInLine(text, effectiveQueries, searchCtx!.Comparison)
             : null;
 
         if (!hasSyntax && (matches is null || matches.Count == 0))

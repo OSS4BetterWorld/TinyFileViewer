@@ -1,0 +1,105 @@
+<Window x:Class="TinyFileViewer.Presentation.Controls.ColorPickerDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Name="dlg_color_picker"
+        Tag="sc_color_picker_dialog"
+        Title="Select Highlight Color"
+        Width="360"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgPrimaryBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+    <Border Padding="16">
+        <StackPanel>
+            <!-- Preview Header -->
+            <Grid Margin="0,0,0,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border x:Name="border_color_preview"
+                        Grid.Column="0"
+                        Width="64"
+                        Height="64"
+                        CornerRadius="8"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        Margin="0,0,14,0"/>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Hex Color"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,0,4"/>
+                    <TextBox x:Name="txt_color_hex"
+                             Style="{StaticResource sc_input}"
+                             Tag="sc_input"
+                             FontFamily="Consolas"
+                             FontSize="13"
+                             TextChanged="OnHexTextChanged"/>
+                    <TextBlock x:Name="lbl_color_validation"
+                               FontSize="11"
+                               Foreground="{DynamicResource DiffRemovedFgBrush}"
+                               Margin="0,4,0,0"
+                               Visibility="Collapsed"
+                               Text="Use #RGB or #RRGGBB format."/>
+                </StackPanel>
+            </Grid>
+
+            <!-- RGB Sliders -->
+            <Grid Margin="0,0,0,14">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="24"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="36"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="R" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                <Slider x:Name="slider_color_r" Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="255" IsSnapToTickEnabled="True" TickFrequency="1" Margin="4,4" ValueChanged="OnRgbSliderChanged"/>
+                <TextBlock x:Name="lbl_color_r" Grid.Row="0" Grid.Column="2" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="G" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                <Slider x:Name="slider_color_g" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="255" IsSnapToTickEnabled="True" TickFrequency="1" Margin="4,4" ValueChanged="OnRgbSliderChanged"/>
+                <TextBlock x:Name="lbl_color_g" Grid.Row="1" Grid.Column="2" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="B" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                <Slider x:Name="slider_color_b" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="255" IsSnapToTickEnabled="True" TickFrequency="1" Margin="4,4" ValueChanged="OnRgbSliderChanged"/>
+                <TextBlock x:Name="lbl_color_b" Grid.Row="2" Grid.Column="2" FontFamily="Consolas" FontSize="11.5" Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Right" VerticalAlignment="Center"/>
+            </Grid>
+
+            <!-- Preset Swatches -->
+            <TextBlock Text="Presets"
+                       FontSize="11.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,0,0,6"/>
+            <WrapPanel x:Name="wp_color_presets" Margin="0,0,0,16"/>
+
+            <!-- Dialog Actions -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="btn_color_picker_cancel"
+                        Content="Cancel"
+                        Style="{StaticResource sc_btn}"
+                        Tag="sc_btn"
+                        MinWidth="76"
+                        IsCancel="True"
+                        Margin="0,0,8,0"/>
+                <Button x:Name="btn_color_picker_ok"
+                        Content="OK"
+                        Style="{StaticResource sc_btn_primary}"
+                        Tag="sc_btn_primary"
+                        MinWidth="76"
+                        IsDefault="True"
+                        Click="OnOkClick"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>
