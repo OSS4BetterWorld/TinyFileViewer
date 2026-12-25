@@ -51,6 +51,12 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private int _maxLineScanVersion;
     public MaxLineLengthInfo? MaxLineInfo { get; private set; }
 
+    // Code folding state (YAML, JSON, code files)
+    private IReadOnlyList<FoldableRegion> _foldRegions = [];
+    private readonly Dictionary<int, FoldableRegion> _foldRegionsByStart = [];
+    private readonly HashSet<int> _collapsedFoldStarts = [];
+    private int[]? _searchFilteredLineNumbers;
+
     private double _zoom = 1.0;
     private bool _isPanning;
     private Point _panStart;
@@ -63,8 +69,12 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private bool _autoDetectSyntax;
 
     // SQL Side Panel state
+    private const int MaxSqlPreviewChars = 256_000;
     private readonly ISqlQueryAnalyzer _sqlQueryAnalyzer = new SqlQueryAnalyzer();
     private SqlQueryInsights _sqlInsights = SqlQueryInsights.Empty;
+    private bool _sqlInputTruncated;
+    private int _activeSqlLineNumber;
+    private int _lastSqlEditorLineIndex = -1;
     private bool _isSqlPanelExpanded = true;
     private bool _isUpdatingSqlToggle;
     private double _sqlPanelWidth = 340;
@@ -448,9 +458,9 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         UpdateDirtyState(!string.Equals(txt_text_editor.Text, _savedText, StringComparison.Ordinal));
         UpdateEditorLineNumbers();
         UpdateEditorCaretStatus();
-        if (IsSqlLanguageActive())
+        if (IsSqlLanguageActive() && _isSqlPanelExpanded)
         {
-            RefreshSqlInsights(txt_text_editor.Text);
+            RefreshSqlInsights(force: true);
         }
         UpdateMaxLineInfo(TextLineStatsService.ComputeMaxLineLength(txt_text_editor.Text));
         EditorTextChanged?.Invoke(this, txt_text_editor.Text);
@@ -459,6 +469,14 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     private void OnEditorSelectionChanged(object sender, RoutedEventArgs e)
     {
         UpdateEditorCaretStatus();
+        if (IsSqlLanguageActive() && _isSqlPanelExpanded && _isEditMode)
+        {
+            int caretLine = Math.Max(0, txt_text_editor.GetLineIndexFromCharacterIndex(txt_text_editor.CaretIndex));
+            if (caretLine != _lastSqlEditorLineIndex)
+            {
+                RefreshSqlInsights();
+            }
+        }
         if (_isApplyingSyncedCursor || !_isEditMode || _loadedDocument is null) return;
 
         int caret = txt_text_editor.CaretIndex;
@@ -753,6 +771,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         };
 
         UpdateSqlPanelForLanguage(language);
+        RebuildFoldRegions(language);
     }
 
     private SyntaxLineState GetBlockCommentStartState(int oneBasedLineNumber)
@@ -882,6 +901,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         if (sender is ListBoxItem item)
         {
             ApplyHighlightToItem(item);
+            ApplyFoldStateToItem(item);
         }
     }
 
@@ -1048,6 +1068,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             return;
         }
 
+        EnsureLineUnfolded(line);
         int itemIndex = _currentLineList is not null
             ? _currentLineList.IndexOfLineNumber(line)
             : line - 1;
@@ -1258,20 +1279,8 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
     private void ApplyTextLineFilter(ILineIndexedFileSource source, SearchFilterMode filterMode, int[]? filteredLines)
     {
-        if (filterMode == SearchFilterMode.All)
-        {
-            if (_isListFiltered)
-            {
-                _currentLineList = new VirtualizingTextLineList(source);
-                _isListFiltered = false;
-                lst_text_virtual.ItemsSource = _currentLineList;
-            }
-            return;
-        }
-
-        _currentLineList = new VirtualizingTextLineList(source, filteredLines);
-        _isListFiltered = filteredLines is not null;
-        lst_text_virtual.ItemsSource = _currentLineList;
+        _searchFilteredLineNumbers = filterMode == SearchFilterMode.All ? null : filteredLines;
+        RebuildVisibleLineList(source);
     }
 
     private void NavigateToCurrentMatch()
@@ -1279,6 +1288,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         if (_currentMatchIndex < 0 || _currentMatchIndex >= _searchMatches.Count) return;
 
         var match = _searchMatches[_currentMatchIndex];
+        EnsureLineUnfolded(match.LineNumber);
         UpdateSearchVisuals();
 
         int itemIndex = _currentLineList is not null
@@ -1356,11 +1366,10 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         _activeSearchQuery = string.Empty;
         _activeSearchTerms = [];
         _activeFilterMode = SearchFilterMode.All;
-        if (_source is not null && _isListFiltered)
+        _searchFilteredLineNumbers = null;
+        if (_source is not null)
         {
-            _currentLineList = new VirtualizingTextLineList(_source);
-            _isListFiltered = false;
-            lst_text_virtual.ItemsSource = _currentLineList;
+            RebuildVisibleLineList(_source);
         }
         UpdateSearchVisuals();
     }
@@ -1481,9 +1490,16 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         var stats = _source.GetCacheStats();
         StatusChanged?.Invoke(this, $"Selected {lst_text_virtual.SelectedItems.Count:N0} line(s) | Cache: {stats.CachedPages}/{stats.Capacity} pages ({stats.HitRate:P0} hit)");
 
-        if (_isApplyingSyncedCursor || _isEditMode) return;
+        if (_isEditMode) return;
         TextLine? activeLine = lst_text_virtual.SelectedItem as TextLine
             ?? lst_text_virtual.SelectedItems.OfType<TextLine>().FirstOrDefault();
+
+        if (IsSqlLanguageActive() && _isSqlPanelExpanded)
+        {
+            RefreshSqlInsights();
+        }
+
+        if (_isApplyingSyncedCursor) return;
         if (activeLine is not null)
         {
             CursorPositionChanged?.Invoke(
@@ -1578,14 +1594,38 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             btn_sql_panel_toggle.IsChecked = _isSqlPanelExpanded;
             _isUpdatingSqlToggle = false;
             SetSqlPanelVisible(_isSqlPanelExpanded);
-            RefreshSqlInsights();
+            if (_isSqlPanelExpanded)
+            {
+                RefreshSqlInsights(force: true);
+            }
+            else
+            {
+                ClearSqlInsights();
+            }
         }
         else
         {
             btn_sql_panel_toggle.Visibility = Visibility.Collapsed;
             SetSqlPanelVisible(false);
-            _sqlInsights = SqlQueryInsights.Empty;
+            ClearSqlInsights();
         }
+    }
+
+    private void ClearSqlInsights()
+    {
+        _sqlInsights = SqlQueryInsights.Empty;
+        _sqlInputTruncated = false;
+        _activeSqlLineNumber = 0;
+        _lastSqlEditorLineIndex = -1;
+        ic_sql_select_pairs.ItemsSource = null;
+        ic_sql_insert_pairs.ItemsSource = null;
+        ic_sql_where_pairs.ItemsSource = null;
+        lbl_sql_select_header.Visibility = Visibility.Collapsed;
+        lbl_sql_insert_header.Visibility = Visibility.Collapsed;
+        lbl_sql_where_header.Visibility = Visibility.Collapsed;
+        lbl_sql_count.Text = "0";
+        badge_sql_count.ToolTip = null;
+        lbl_sql_empty.Visibility = Visibility.Collapsed;
     }
 
     private void SetSqlPanelVisible(bool visible)
@@ -1619,6 +1659,10 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         {
             RefreshSqlInsights();
         }
+        else
+        {
+            ClearSqlInsights();
+        }
         StatusChanged?.Invoke(this, _isSqlPanelExpanded ? "SQL Fields panel expanded" : "SQL Fields panel collapsed");
     }
 
@@ -1627,37 +1671,75 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         btn_sql_panel_toggle.IsChecked = false;
     }
 
-    private void RefreshSqlInsights(string? overrideText = null)
+    private void RefreshSqlInsights(bool force = false)
     {
-        if (!IsSqlLanguageActive())
+        if (!IsSqlLanguageActive() || !_isSqlPanelExpanded)
         {
-            _sqlInsights = SqlQueryInsights.Empty;
-            ApplySqlFilter();
+            ClearSqlInsights();
             return;
         }
 
-        string sqlText;
-        if (overrideText is not null)
+        string lineText;
+        int lineNumber;
+
+        if (_isEditMode)
         {
-            sqlText = overrideText;
-        }
-        else if (_isEditMode)
-        {
-            sqlText = txt_text_editor.Text;
-        }
-        else if (_source is not null && _source.LineCount > 0)
-        {
-            int maxLines = Math.Min(_source.LineCount, 20000);
-            IReadOnlyList<TextLine> lines = _source.GetLines(0, maxLines);
-            sqlText = string.Join(Environment.NewLine, lines.Select(l => l.Text));
+            int lineIdx = Math.Max(0, txt_text_editor.GetLineIndexFromCharacterIndex(txt_text_editor.CaretIndex));
+            if (!force && lineIdx == _lastSqlEditorLineIndex)
+            {
+                return;
+            }
+            _lastSqlEditorLineIndex = lineIdx;
+            lineNumber = lineIdx + 1;
+            lineText = lineIdx < txt_text_editor.LineCount
+                ? txt_text_editor.GetLineText(lineIdx)
+                : string.Empty;
         }
         else
         {
-            sqlText = string.Empty;
+            _lastSqlEditorLineIndex = -1;
+            TextLine? activeLine = lst_text_virtual.SelectedItem as TextLine
+                ?? lst_text_virtual.SelectedItems.OfType<TextLine>().FirstOrDefault();
+
+            if (activeLine is null)
+            {
+                _sqlInsights = SqlQueryInsights.Empty;
+                _sqlInputTruncated = false;
+                _activeSqlLineNumber = 0;
+                ApplySqlFilter();
+                return;
+            }
+
+            lineNumber = activeLine.LineNumber;
+            lineText = activeLine.Text ?? string.Empty;
         }
 
-        _sqlInsights = _sqlQueryAnalyzer.Analyze(sqlText);
+        _activeSqlLineNumber = lineNumber;
+        _sqlInputTruncated = lineText.Length > MaxSqlPreviewChars;
+        string boundedLine = _sqlInputTruncated
+            ? lineText[..MaxSqlPreviewChars]
+            : lineText;
+
+        SqlQueryInsights raw = _sqlQueryAnalyzer.Analyze(boundedLine);
+        _sqlInsights = RemapSqlLineNumber(raw, lineNumber);
         ApplySqlFilter();
+    }
+
+    private static SqlQueryInsights RemapSqlLineNumber(SqlQueryInsights insights, int lineNumber)
+    {
+        if (insights.TotalCount == 0 || lineNumber <= 1)
+        {
+            return insights;
+        }
+
+        static IReadOnlyList<SqlFieldValuePair> RemapList(IReadOnlyList<SqlFieldValuePair> pairs, int line) =>
+            pairs.Count == 0 ? pairs : pairs.Select(p => p with { LineNumber = line }).ToList();
+
+        return new SqlQueryInsights(
+            RemapList(insights.SelectPairs, lineNumber),
+            RemapList(insights.WherePairs, lineNumber),
+            RemapList(insights.InsertPairsList, lineNumber),
+            insights.IsTruncated);
     }
 
     private void ApplySqlFilter()
@@ -1665,17 +1747,17 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         string filter = txt_sql_filter.Text.Trim();
         bool hasFilter = !string.IsNullOrEmpty(filter);
 
-        List<SqlFieldValuePair> selectList = hasFilter
+        IReadOnlyList<SqlFieldValuePair> selectList = hasFilter
             ? _sqlInsights.SelectPairs.Where(p => MatchesSqlFilter(p, filter)).ToList()
-            : [.. _sqlInsights.SelectPairs];
+            : _sqlInsights.SelectPairs;
 
-        List<SqlFieldValuePair> insertList = hasFilter
+        IReadOnlyList<SqlFieldValuePair> insertList = hasFilter
             ? _sqlInsights.InsertPairsList.Where(p => MatchesSqlFilter(p, filter)).ToList()
-            : [.. _sqlInsights.InsertPairsList];
+            : _sqlInsights.InsertPairsList;
 
-        List<SqlFieldValuePair> whereList = hasFilter
+        IReadOnlyList<SqlFieldValuePair> whereList = hasFilter
             ? _sqlInsights.WherePairs.Where(p => MatchesSqlFilter(p, filter)).ToList()
-            : [.. _sqlInsights.WherePairs];
+            : _sqlInsights.WherePairs;
 
         ic_sql_select_pairs.ItemsSource = selectList;
         ic_sql_insert_pairs.ItemsSource = insertList;
@@ -1691,8 +1773,25 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         lbl_sql_where_header.Visibility = whereList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
         int total = selectList.Count + insertList.Count + whereList.Count;
-        lbl_sql_count.Text = total.ToString();
-        lbl_sql_empty.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool isTruncated = _sqlInputTruncated || _sqlInsights.IsTruncated;
+        lbl_sql_count.Text = isTruncated ? $"{total}+" : total.ToString();
+        badge_sql_count.ToolTip = isTruncated
+            ? $"Showing a bounded preview for line {_activeSqlLineNumber:N0} (up to {MaxSqlPreviewChars / 1000:N0} KB and {SqlQueryAnalyzer.MaxPairsPerClause:N0} items per clause)."
+            : _activeSqlLineNumber > 0
+                ? $"Parsed from line {_activeSqlLineNumber:N0}"
+                : null;
+
+        if (total == 0)
+        {
+            lbl_sql_empty.Text = _activeSqlLineNumber <= 0
+                ? "Select a line to inspect SQL fields."
+                : $"No SELECT, INSERT, or WHERE fields found on line {_activeSqlLineNumber:N0}.";
+            lbl_sql_empty.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            lbl_sql_empty.Visibility = Visibility.Collapsed;
+        }
     }
 
     private static bool MatchesSqlFilter(SqlFieldValuePair pair, string filter) =>
@@ -2203,5 +2302,207 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
     {
         MaxLineInfo = info;
         MaxLineInfoChanged?.Invoke(this, info);
+    }
+
+    // --- Collapsible Sections (YAML, JSON, Code, XML/HTML) ---
+
+    private void RebuildFoldRegions(SyntaxLanguage language)
+    {
+        _collapsedFoldStarts.Clear();
+        _foldRegionsByStart.Clear();
+        _foldRegions = _source is not null
+            ? CodeFoldingService.DetectRegions(_source, language.Id)
+            : [];
+
+        foreach (var region in _foldRegions)
+        {
+            _foldRegionsByStart[region.StartLine] = region;
+        }
+
+        bool hasFolds = _foldRegions.Count > 0;
+        btn_fold_collapse_all.Visibility = hasFolds ? Visibility.Visible : Visibility.Collapsed;
+        btn_fold_expand_all.Visibility = hasFolds ? Visibility.Visible : Visibility.Collapsed;
+
+        if (_source is not null)
+        {
+            RebuildVisibleLineList(_source);
+        }
+        RefreshVisibleFoldIndicators();
+    }
+
+    private void RebuildVisibleLineList(ILineIndexedFileSource source)
+    {
+        int[]? visible = CodeFoldingService.ComputeVisibleLineNumbers(
+            source.LineCount,
+            _foldRegions,
+            _collapsedFoldStarts,
+            _searchFilteredLineNumbers);
+
+        _currentLineList = new VirtualizingTextLineList(source, visible);
+        _isListFiltered = visible is not null;
+        lst_text_virtual.ItemsSource = _currentLineList;
+    }
+
+    private void RefreshVisibleFoldIndicators()
+    {
+        for (int i = 0; i < lst_text_virtual.Items.Count; i++)
+        {
+            if (lst_text_virtual.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem item)
+            {
+                ApplyFoldStateToItem(item);
+            }
+        }
+    }
+
+    private void ApplyFoldStateToItem(ListBoxItem item)
+    {
+        var btn = FindVisualChildByName<Button>(item, "btn_fold_toggle");
+        var badge = FindVisualChildByName<Border>(item, "badge_folded_lines");
+        var lbl = FindVisualChildByName<TextBlock>(item, "lbl_folded_lines");
+
+        if (item.DataContext is not TextLine line || !_foldRegionsByStart.TryGetValue(line.LineNumber, out var region))
+        {
+            if (btn is not null) btn.Visibility = Visibility.Hidden;
+            if (badge is not null) badge.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        bool isCollapsed = _collapsedFoldStarts.Contains(line.LineNumber);
+        if (btn is not null)
+        {
+            btn.Visibility = Visibility.Visible;
+            btn.Content = isCollapsed ? "▸" : "▾";
+            btn.ToolTip = isCollapsed
+                ? $"Expand section (lines {region.StartLine:N0}–{region.EndLine:N0})"
+                : $"Collapse section (lines {region.StartLine:N0}–{region.EndLine:N0})";
+        }
+
+        if (badge is not null)
+        {
+            badge.Visibility = isCollapsed ? Visibility.Visible : Visibility.Collapsed;
+            if (isCollapsed && lbl is not null)
+            {
+                lbl.Text = $"⋯ {region.HiddenLineCount:N0} line{(region.HiddenLineCount == 1 ? "" : "s")}";
+            }
+        }
+    }
+
+    private static T? FindVisualChildByName<T>(DependencyObject parent, string name) where T : FrameworkElement
+    {
+        int count = VisualTreeHelper.GetChildrenCount(parent);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T fe && fe.Name == name)
+            {
+                return fe;
+            }
+            var found = FindVisualChildByName<T>(child, name);
+            if (found is not null) return found;
+        }
+        return null;
+    }
+
+    private void ToggleFoldAtLine(int startLine)
+    {
+        if (_source is null || !_foldRegionsByStart.ContainsKey(startLine)) return;
+
+        bool collapsed;
+        if (_collapsedFoldStarts.Remove(startLine))
+        {
+            collapsed = false;
+        }
+        else
+        {
+            _collapsedFoldStarts.Add(startLine);
+            collapsed = true;
+        }
+
+        RebuildVisibleLineList(_source);
+        RefreshVisibleFoldIndicators();
+        var region = _foldRegionsByStart[startLine];
+        StatusChanged?.Invoke(this, collapsed
+            ? $"Collapsed lines {region.StartLine:N0}–{region.EndLine:N0} ({region.HiddenLineCount:N0} hidden)"
+            : $"Expanded lines {region.StartLine:N0}–{region.EndLine:N0}");
+    }
+
+    private void EnsureLineUnfolded(int oneBasedLine)
+    {
+        if (_source is null || _collapsedFoldStarts.Count == 0) return;
+
+        var toExpand = _foldRegions
+            .Where(r => _collapsedFoldStarts.Contains(r.StartLine) && oneBasedLine > r.StartLine && oneBasedLine <= r.EndLine)
+            .Select(r => r.StartLine)
+            .ToList();
+
+        if (toExpand.Count == 0) return;
+        foreach (int start in toExpand)
+        {
+            _collapsedFoldStarts.Remove(start);
+        }
+        RebuildVisibleLineList(_source);
+        RefreshVisibleFoldIndicators();
+    }
+
+    private void OnFoldToggleClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: TextLine line })
+        {
+            ToggleFoldAtLine(line.LineNumber);
+            e.Handled = true;
+        }
+    }
+
+    private void OnFoldedBadgeClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: TextLine line })
+        {
+            ToggleFoldAtLine(line.LineNumber);
+            e.Handled = true;
+        }
+    }
+
+    private void OnToggleFoldSelectedClick(object sender, RoutedEventArgs e)
+    {
+        if (lst_text_virtual.SelectedItem is not TextLine line) return;
+        if (_foldRegionsByStart.ContainsKey(line.LineNumber))
+        {
+            ToggleFoldAtLine(line.LineNumber);
+            return;
+        }
+
+        // Find innermost enclosing foldable section
+        var enclosing = _foldRegions
+            .Where(r => line.LineNumber > r.StartLine && line.LineNumber <= r.EndLine)
+            .OrderByDescending(r => r.StartLine)
+            .FirstOrDefault();
+
+        if (enclosing is not null)
+        {
+            ToggleFoldAtLine(enclosing.StartLine);
+        }
+    }
+
+    private void OnCollapseAllFoldsClick(object sender, RoutedEventArgs e)
+    {
+        if (_source is null || _foldRegions.Count == 0) return;
+        _collapsedFoldStarts.Clear();
+        foreach (var region in _foldRegions)
+        {
+            _collapsedFoldStarts.Add(region.StartLine);
+        }
+        RebuildVisibleLineList(_source);
+        RefreshVisibleFoldIndicators();
+        StatusChanged?.Invoke(this, $"Collapsed {_foldRegions.Count:N0} section(s)");
+    }
+
+    private void OnExpandAllFoldsClick(object sender, RoutedEventArgs e)
+    {
+        if (_source is null || _collapsedFoldStarts.Count == 0) return;
+        int count = _collapsedFoldStarts.Count;
+        _collapsedFoldStarts.Clear();
+        RebuildVisibleLineList(_source);
+        RefreshVisibleFoldIndicators();
+        StatusChanged?.Invoke(this, $"Expanded {count:N0} section(s)");
     }
 }

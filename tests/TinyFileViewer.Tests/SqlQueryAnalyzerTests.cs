@@ -180,4 +180,43 @@ public class SqlQueryAnalyzerTests
         Assert.Single(result.WherePairs);
         Assert.Equal(("u.archived", "1"), (result.WherePairs[0].Key, result.WherePairs[0].DisplayValue));
     }
+
+    [Fact]
+    public void Analyze_BulkInsert_CapsPairsPerClauseAndMarksTruncated()
+    {
+        var tuples = string.Join(",\n", Enumerable.Range(1, 300).Select(i => $"({i}, 'user_{i}', 'active')"));
+        string sql = $"INSERT INTO users (id, name, status) VALUES\n{tuples};";
+
+        SqlQueryInsights result = _analyzer.Analyze(sql);
+
+        Assert.True(result.IsTruncated);
+        Assert.Equal(SqlQueryAnalyzer.MaxPairsPerClause, result.InsertPairsList.Count);
+    }
+
+    [Fact]
+    public void Analyze_HugeStringValue_TruncatesFormattedValue()
+    {
+        string bigLiteral = new('x', SqlQueryAnalyzer.MaxFormattedValueLength * 4);
+        string sql = $"INSERT INTO docs (id, body) VALUES (1, '{bigLiteral}');";
+
+        SqlQueryInsights result = _analyzer.Analyze(sql);
+
+        Assert.True(result.IsTruncated);
+        Assert.Equal(2, result.InsertPairsList.Count);
+        Assert.Equal(SqlQueryAnalyzer.MaxFormattedValueLength + 1, result.InsertPairsList[1].DisplayValue.Length);
+        Assert.EndsWith("…", result.InsertPairsList[1].DisplayValue);
+    }
+
+    [Fact]
+    public void Analyze_InputExceedingMaxChars_StopsEarlyAndMarksTruncated()
+    {
+        string padding = new(' ', SqlQueryAnalyzer.MaxInputChars + 1000);
+        string sql = $"SELECT id FROM users;{padding}SELECT hidden FROM other;";
+
+        SqlQueryInsights result = _analyzer.Analyze(sql);
+
+        Assert.True(result.IsTruncated);
+        Assert.Single(result.SelectPairs);
+        Assert.Equal("id", result.SelectPairs[0].Key);
+    }
 }

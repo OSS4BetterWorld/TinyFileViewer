@@ -95,6 +95,12 @@
                 <ComboBox x:Name="cmb_syntax_lang" Width="125" Style="{StaticResource sc_combo}" Tag="sc_combo"
                           DisplayMemberPath="DisplayName" SelectionChanged="OnSyntaxLanguageChanged"
                           ToolTip="Syntax highlighting language"/>
+                <Button x:Name="btn_fold_collapse_all" Content="Collapse All" Style="{StaticResource sc_btn}" Tag="sc_btn"
+                        Margin="6,0,0,0" Visibility="Collapsed" Click="OnCollapseAllFoldsClick"
+                        ToolTip="Collapse all foldable sections (YAML, JSON, Code)"/>
+                <Button x:Name="btn_fold_expand_all" Content="Expand All" Style="{StaticResource sc_btn}" Tag="sc_btn"
+                        Margin="4,0,0,0" Visibility="Collapsed" Click="OnExpandAllFoldsClick"
+                        ToolTip="Expand all collapsed sections"/>
                 <ToggleButton x:Name="btn_sql_panel_toggle"
                               Content="SQL Fields"
                               Style="{StaticResource sc_toggle_btn}"
@@ -174,6 +180,10 @@
                     <MenuItem Header="Paste Attention Lines from Source (Shift+V)" Click="OnPasteAttentionLinesClick"/>
                     <MenuItem Header="Insert Attention Lines from Source (Shift+I)" Click="OnInsertAttentionLinesClick"/>
                     <MenuItem Header="Clear Attention Lines" Click="OnClearAttentionLinesClick"/>
+                    <Separator/>
+                    <MenuItem Header="Toggle Fold Section" Click="OnToggleFoldSelectedClick"/>
+                    <MenuItem Header="Collapse All Sections" Click="OnCollapseAllFoldsClick"/>
+                    <MenuItem Header="Expand All Sections" Click="OnExpandAllFoldsClick"/>
                 </ContextMenu>
             </ListBox.ContextMenu>
             <ListBox.ItemContainerStyle>
@@ -193,22 +203,60 @@
                 <DataTemplate>
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="68"/>
+                            <ColumnDefinition Width="18"/>
+                            <ColumnDefinition Width="62"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0"
+                        <Button x:Name="btn_fold_toggle"
+                                Grid.Column="0"
+                                Content="▾"
+                                Width="16"
+                                Height="16"
+                                Padding="0"
+                                Margin="0"
+                                FontSize="10"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Foreground="{DynamicResource TextMutedBrush}"
+                                Cursor="Hand"
+                                VerticalAlignment="Center"
+                                HorizontalAlignment="Center"
+                                Focusable="False"
+                                Visibility="Hidden"
+                                Click="OnFoldToggleClick"
+                                ToolTip="Collapse/Expand section"/>
+                        <TextBlock Grid.Column="1"
                                    Text="{Binding LineNumber}"
                                    Foreground="{DynamicResource TextMutedBrush}"
                                    TextAlignment="Right"
-                                   Margin="0,0,12,0"
+                                   Margin="0,0,10,0"
                                    IsHitTestVisible="False"/>
-                        <local:SyntaxHighlightedLineTextBlock Grid.Column="1"
-                                                              LineText="{Binding Text}"
-                                                              LineNumber="{Binding LineNumber}"
-                                                              HighlightContext="{Binding SyntaxContext, ElementName=ctrl_text_viewer}"
-                                                              SearchContext="{Binding SearchContext, ElementName=ctrl_text_viewer}"
-                                                              Foreground="{DynamicResource TextPrimaryBrush}"
-                                                              TextWrapping="{Binding LineTextWrapping, ElementName=ctrl_text_viewer}"/>
+                        <DockPanel Grid.Column="2" LastChildFill="True">
+                            <Border x:Name="badge_folded_lines"
+                                    DockPanel.Dock="Right"
+                                    Visibility="Collapsed"
+                                    Margin="8,0,0,0"
+                                    Padding="6,0"
+                                    CornerRadius="3"
+                                    Background="{DynamicResource BgElevatedBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center"
+                                    Cursor="Hand"
+                                    MouseLeftButtonUp="OnFoldedBadgeClick"
+                                    ToolTip="Click to expand section">
+                                <TextBlock x:Name="lbl_folded_lines"
+                                           Text="⋯"
+                                           FontSize="10"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            </Border>
+                            <local:SyntaxHighlightedLineTextBlock LineText="{Binding Text}"
+                                                                  LineNumber="{Binding LineNumber}"
+                                                                  HighlightContext="{Binding SyntaxContext, ElementName=ctrl_text_viewer}"
+                                                                  SearchContext="{Binding SearchContext, ElementName=ctrl_text_viewer}"
+                                                                  Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                  TextWrapping="{Binding LineTextWrapping, ElementName=ctrl_text_viewer}"/>
+                        </DockPanel>
                     </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>
@@ -484,7 +532,7 @@
                             </ItemsControl>
 
                             <TextBlock x:Name="lbl_sql_empty"
-                                       Text="No SELECT, INSERT, or WHERE fields found."
+                                       Text="Select a line to inspect SQL fields."
                                        Foreground="{DynamicResource TextMutedBrush}"
                                        FontSize="12"
                                        Margin="0,8,0,0"

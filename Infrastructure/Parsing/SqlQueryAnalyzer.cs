@@ -10,6 +10,11 @@ namespace TinyFileViewer.Infrastructure.Parsing;
 /// </summary>
 public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
 {
+    public const int MaxInputChars = 512_000;
+    public const int MaxTokens = 50_000;
+    public const int MaxPairsPerClause = 500;
+    public const int MaxFormattedValueLength = 500;
+
     private enum TokenKind
     {
         Word,
@@ -51,7 +56,7 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
             return SqlQueryInsights.Empty;
         }
 
-        List<SqlToken> tokens = Tokenize(sqlText);
+        List<SqlToken> tokens = Tokenize(sqlText, out bool isTruncated);
         if (tokens.Count == 0)
         {
             return SqlQueryInsights.Empty;
@@ -67,6 +72,14 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
 
         while (i < tokens.Count)
         {
+            if (selectPairs.Count >= MaxPairsPerClause &&
+                insertPairs.Count >= MaxPairsPerClause &&
+                wherePairs.Count >= MaxPairsPerClause)
+            {
+                isTruncated = true;
+                break;
+            }
+
             SqlToken tok = tokens[i];
 
             if (tok.Kind == TokenKind.OpenParen)
@@ -92,26 +105,44 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
 
             if (tok.Kind == TokenKind.Word && tok.Text.Equals("SELECT", StringComparison.OrdinalIgnoreCase))
             {
-                i = ParseSelectClause(tokens, i + 1, depth, statementIndex, selectPairs);
+                if (selectPairs.Count < MaxPairsPerClause)
+                {
+                    i = ParseSelectClause(tokens, i + 1, depth, statementIndex, selectPairs, ref isTruncated);
+                    continue;
+                }
+                isTruncated = true;
+                i++;
                 continue;
             }
 
             if (tok.Kind == TokenKind.Word && tok.Text.Equals("INSERT", StringComparison.OrdinalIgnoreCase))
             {
-                i = ParseInsertClause(tokens, i + 1, depth, statementIndex, insertPairs);
+                if (insertPairs.Count < MaxPairsPerClause)
+                {
+                    i = ParseInsertClause(tokens, i + 1, depth, statementIndex, insertPairs, ref isTruncated);
+                    continue;
+                }
+                isTruncated = true;
+                i++;
                 continue;
             }
 
             if (tok.Kind == TokenKind.Word && tok.Text.Equals("WHERE", StringComparison.OrdinalIgnoreCase))
             {
-                i = ParseWhereClause(tokens, i + 1, depth, statementIndex, wherePairs);
+                if (wherePairs.Count < MaxPairsPerClause)
+                {
+                    i = ParseWhereClause(tokens, i + 1, depth, statementIndex, wherePairs, ref isTruncated);
+                    continue;
+                }
+                isTruncated = true;
+                i++;
                 continue;
             }
 
             i++;
         }
 
-        return new SqlQueryInsights(selectPairs, wherePairs, insertPairs);
+        return new SqlQueryInsights(selectPairs, wherePairs, insertPairs, isTruncated);
     }
 
     private static int ParseSelectClause(
@@ -119,7 +150,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         int startIndex,
         int baseDepth,
         int statementIndex,
-        List<SqlFieldValuePair> output)
+        List<SqlFieldValuePair> output,
+        ref bool isTruncated)
     {
         int i = startIndex;
         int depth = baseDepth;
@@ -200,7 +232,10 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
 
                 if (tok.Kind == TokenKind.Comma)
                 {
-                    AddSelectItem(currentItem, statementIndex, output);
+                    if (!AddSelectItem(currentItem, statementIndex, output, ref isTruncated))
+                    {
+                        return i + 1;
+                    }
                     currentItem.Clear();
                     i++;
                     continue;
@@ -211,7 +246,7 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
             i++;
         }
 
-        AddSelectItem(currentItem, statementIndex, output);
+        AddSelectItem(currentItem, statementIndex, output, ref isTruncated);
         return i;
     }
 
@@ -220,7 +255,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         int startIndex,
         int baseDepth,
         int statementIndex,
-        List<SqlFieldValuePair> output)
+        List<SqlFieldValuePair> output,
+        ref bool isTruncated)
     {
         int i = startIndex;
 
@@ -288,15 +324,29 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                     List<List<SqlToken>> values = SplitTopLevelCommaItems(tokens, tupleStart, tupleEnd);
                     for (int idx = 0; idx < values.Count; idx++)
                     {
+                        if (output.Count >= MaxPairsPerClause)
+                        {
+                            isTruncated = true;
+                            return tupleEnd + 1;
+                        }
+
                         List<SqlToken> valTokens = values[idx];
                         if (valTokens.Count == 0) continue;
 
                         string key = idx < columns.Count ? columns[idx] : $"col_{idx + 1}";
-                        string val = FormatTokens(valTokens);
+                        string val = FormatTokens(valTokens, ref isTruncated);
                         output.Add(new SqlFieldValuePair(SqlClauseKind.Insert, key, val, statementIndex, valTokens[0].Line));
                     }
 
                     i = tupleEnd + 1;
+                    if (output.Count >= MaxPairsPerClause)
+                    {
+                        if (i < tokens.Count && tokens[i].Kind == TokenKind.Comma)
+                        {
+                            isTruncated = true;
+                        }
+                        break;
+                    }
                     if (i < tokens.Count && tokens[i].Kind == TokenKind.Comma)
                     {
                         i++;
@@ -342,7 +392,10 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                     }
                     if (tok.Kind == TokenKind.Comma)
                     {
-                        AddInsertAssignmentItem(currentItem, statementIndex, output);
+                        if (!AddInsertAssignmentItem(currentItem, statementIndex, output, ref isTruncated))
+                        {
+                            return i + 1;
+                        }
                         currentItem.Clear();
                         i++;
                         continue;
@@ -353,7 +406,7 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                 i++;
             }
 
-            AddInsertAssignmentItem(currentItem, statementIndex, output);
+            AddInsertAssignmentItem(currentItem, statementIndex, output, ref isTruncated);
             return i;
         }
 
@@ -361,20 +414,28 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         return i;
     }
 
-    private static void AddInsertAssignmentItem(
+    private static bool AddInsertAssignmentItem(
         List<SqlToken> itemTokens,
         int statementIndex,
-        List<SqlFieldValuePair> output)
+        List<SqlFieldValuePair> output,
+        ref bool isTruncated)
     {
-        if (itemTokens.Count == 0) return;
+        if (itemTokens.Count == 0) return true;
+        if (output.Count >= MaxPairsPerClause)
+        {
+            isTruncated = true;
+            return false;
+        }
 
         int eqIndex = FindTopLevelOperator(itemTokens, "=");
         if (eqIndex > 0 && eqIndex < itemTokens.Count - 1)
         {
-            string key = StripIdentifierQuotes(FormatTokens(itemTokens.Take(eqIndex)));
-            string val = FormatTokens(itemTokens.Skip(eqIndex + 1));
+            string key = StripIdentifierQuotes(FormatTokens(itemTokens.Take(eqIndex), ref isTruncated));
+            string val = FormatTokens(itemTokens.Skip(eqIndex + 1), ref isTruncated);
             output.Add(new SqlFieldValuePair(SqlClauseKind.Insert, key, val, statementIndex, itemTokens[0].Line, "="));
         }
+
+        return true;
     }
 
     private static int FindMatchingCloseParen(List<SqlToken> tokens, int openParenIndex)
@@ -422,12 +483,18 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         return items;
     }
 
-    private static void AddSelectItem(
+    private static bool AddSelectItem(
         List<SqlToken> itemTokens,
         int statementIndex,
-        List<SqlFieldValuePair> output)
+        List<SqlFieldValuePair> output,
+        ref bool isTruncated)
     {
-        if (itemTokens.Count == 0) return;
+        if (itemTokens.Count == 0) return true;
+        if (output.Count >= MaxPairsPerClause)
+        {
+            isTruncated = true;
+            return false;
+        }
 
         int line = itemTokens[0].Line;
 
@@ -435,41 +502,42 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         int asIndex = FindTopLevelKeyword(itemTokens, "AS");
         if (asIndex > 0 && asIndex < itemTokens.Count - 1)
         {
-            string value = FormatTokens(itemTokens.Take(asIndex));
-            string key = StripIdentifierQuotes(FormatTokens(itemTokens.Skip(asIndex + 1)));
+            string value = FormatTokens(itemTokens.Take(asIndex), ref isTruncated);
+            string key = StripIdentifierQuotes(FormatTokens(itemTokens.Skip(asIndex + 1), ref isTruncated));
             output.Add(new SqlFieldValuePair(SqlClauseKind.Select, key, value, statementIndex, line));
-            return;
+            return true;
         }
 
         // 2. T-SQL style: alias = expression
         int eqIndex = FindTopLevelOperator(itemTokens, "=");
         if (eqIndex > 0 && eqIndex < itemTokens.Count - 1)
         {
-            string key = StripIdentifierQuotes(FormatTokens(itemTokens.Take(eqIndex)));
-            string value = FormatTokens(itemTokens.Skip(eqIndex + 1));
+            string key = StripIdentifierQuotes(FormatTokens(itemTokens.Take(eqIndex), ref isTruncated));
+            string value = FormatTokens(itemTokens.Skip(eqIndex + 1), ref isTruncated);
             output.Add(new SqlFieldValuePair(SqlClauseKind.Select, key, value, statementIndex, line));
-            return;
+            return true;
         }
 
         // 3. Implicit alias: <expr> <alias>
         if (itemTokens.Count >= 2 && IsImplicitAlias(itemTokens))
         {
             string key = StripIdentifierQuotes(itemTokens[^1].Text);
-            string value = FormatTokens(itemTokens.Take(itemTokens.Count - 1));
+            string value = FormatTokens(itemTokens.Take(itemTokens.Count - 1), ref isTruncated);
             output.Add(new SqlFieldValuePair(SqlClauseKind.Select, key, value, statementIndex, line));
-            return;
+            return true;
         }
 
         // 4. Unaliased expression or column
-        string expr = FormatTokens(itemTokens);
+        string expr = FormatTokens(itemTokens, ref isTruncated);
         if (itemTokens.Count == 1 && (itemTokens[0].Kind == TokenKind.String || itemTokens[0].Kind == TokenKind.Number))
         {
             output.Add(new SqlFieldValuePair(SqlClauseKind.Select, "(expr)", expr, statementIndex, line));
-            return;
+            return true;
         }
 
         string cleanKey = StripIdentifierQuotes(expr);
         output.Add(new SqlFieldValuePair(SqlClauseKind.Select, cleanKey, "(column)", statementIndex, line));
+        return true;
     }
 
     private static bool IsImplicitAlias(List<SqlToken> tokens)
@@ -498,7 +566,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         int startIndex,
         int baseDepth,
         int statementIndex,
-        List<SqlFieldValuePair> output)
+        List<SqlFieldValuePair> output,
+        ref bool isTruncated)
     {
         int i = startIndex;
         int depth = baseDepth;
@@ -545,16 +614,22 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
             i++;
         }
 
-        ExtractWherePredicates(whereTokens, statementIndex, output);
+        ExtractWherePredicates(whereTokens, statementIndex, output, ref isTruncated);
         return i;
     }
 
     private static void ExtractWherePredicates(
         List<SqlToken> tokens,
         int statementIndex,
-        List<SqlFieldValuePair> output)
+        List<SqlFieldValuePair> output,
+        ref bool isTruncated)
     {
         if (tokens.Count == 0) return;
+        if (output.Count >= MaxPairsPerClause)
+        {
+            isTruncated = true;
+            return;
+        }
 
         // Unwrap redundant outer parentheses: e.g. (a = 1 AND b = 2)
         while (HasWrappingParentheses(tokens))
@@ -569,7 +644,12 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         {
             foreach (var segment in segments)
             {
-                ExtractWherePredicates(segment, statementIndex, output);
+                if (output.Count >= MaxPairsPerClause)
+                {
+                    isTruncated = true;
+                    break;
+                }
+                ExtractWherePredicates(segment, statementIndex, output, ref isTruncated);
             }
             return;
         }
@@ -585,18 +665,18 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
             pred[1].Kind == TokenKind.OpenParen &&
             HasWrappingParentheses(pred.GetRange(1, pred.Count - 1)))
         {
-            ExtractWherePredicates(pred.GetRange(2, pred.Count - 3), statementIndex, output);
+            ExtractWherePredicates(pred.GetRange(2, pred.Count - 3), statementIndex, output, ref isTruncated);
             return;
         }
 
         // Try binary/keyword predicates at depth 0
-        if (TryExtractComparisonPredicate(pred, statementIndex, line, output))
+        if (TryExtractComparisonPredicate(pred, statementIndex, line, output, ref isTruncated))
         {
             return;
         }
 
         // Fallback: standalone boolean or EXISTS(...)
-        string expr = FormatTokens(pred);
+        string expr = FormatTokens(pred, ref isTruncated);
         output.Add(new SqlFieldValuePair(SqlClauseKind.Where, StripIdentifierQuotes(expr), "(condition)", statementIndex, line));
     }
 
@@ -604,7 +684,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         List<SqlToken> pred,
         int statementIndex,
         int line,
-        List<SqlFieldValuePair> output)
+        List<SqlFieldValuePair> output,
+        ref bool isTruncated)
     {
         int depth = 0;
         for (int i = 0; i < pred.Count; i++)
@@ -617,8 +698,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
             // IS [NOT] NULL / TRUE / FALSE
             if (tok.Kind == TokenKind.Word && tok.Text.Equals("IS", StringComparison.OrdinalIgnoreCase) && i > 0 && i < pred.Count - 1)
             {
-                string key = StripIdentifierQuotes(FormatTokens(pred.Take(i)));
-                string val = FormatTokens(pred.Skip(i + 1));
+                string key = StripIdentifierQuotes(FormatTokens(pred.Take(i), ref isTruncated));
+                string val = FormatTokens(pred.Skip(i + 1), ref isTruncated);
                 output.Add(new SqlFieldValuePair(SqlClauseKind.Where, key, val, statementIndex, line, "IS"));
                 return true;
             }
@@ -630,8 +711,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                 int keyEnd = isNot ? i - 1 : i;
                 if (keyEnd > 0)
                 {
-                    string key = StripIdentifierQuotes(FormatTokens(pred.Take(keyEnd)));
-                    string val = FormatTokens(pred.Skip(i + 1));
+                    string key = StripIdentifierQuotes(FormatTokens(pred.Take(keyEnd), ref isTruncated));
+                    string val = FormatTokens(pred.Skip(i + 1), ref isTruncated);
                     string op = isNot ? "NOT IN" : "IN";
                     output.Add(new SqlFieldValuePair(SqlClauseKind.Where, key, val, statementIndex, line, op));
                     return true;
@@ -645,8 +726,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                 int keyEnd = isNot ? i - 1 : i;
                 if (keyEnd > 0)
                 {
-                    string key = StripIdentifierQuotes(FormatTokens(pred.Take(keyEnd)));
-                    string val = FormatTokens(pred.Skip(i + 1));
+                    string key = StripIdentifierQuotes(FormatTokens(pred.Take(keyEnd), ref isTruncated));
+                    string val = FormatTokens(pred.Skip(i + 1), ref isTruncated);
                     string op = isNot ? "NOT BETWEEN" : "BETWEEN";
                     output.Add(new SqlFieldValuePair(SqlClauseKind.Where, key, val, statementIndex, line, op));
                     return true;
@@ -662,8 +743,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                 int keyEnd = isNot ? i - 1 : i;
                 if (keyEnd > 0)
                 {
-                    string key = StripIdentifierQuotes(FormatTokens(pred.Take(keyEnd)));
-                    string val = FormatTokens(pred.Skip(i + 1));
+                    string key = StripIdentifierQuotes(FormatTokens(pred.Take(keyEnd), ref isTruncated));
+                    string val = FormatTokens(pred.Skip(i + 1), ref isTruncated);
                     string op = isNot ? $"NOT {tok.Text.ToUpperInvariant()}" : tok.Text.ToUpperInvariant();
                     output.Add(new SqlFieldValuePair(SqlClauseKind.Where, key, val, statementIndex, line, op));
                     return true;
@@ -675,8 +756,8 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                 BinaryComparisonOperators.Contains(tok.Text) &&
                 i > 0 && i < pred.Count - 1)
             {
-                string key = StripIdentifierQuotes(FormatTokens(pred.Take(i)));
-                string val = FormatTokens(pred.Skip(i + 1));
+                string key = StripIdentifierQuotes(FormatTokens(pred.Take(i), ref isTruncated));
+                string val = FormatTokens(pred.Skip(i + 1), ref isTruncated);
                 output.Add(new SqlFieldValuePair(SqlClauseKind.Where, key, val, statementIndex, line, tok.Text));
                 return true;
             }
@@ -828,6 +909,12 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
 
     private static string FormatTokens(IEnumerable<SqlToken> tokens)
     {
+        bool ignored = false;
+        return FormatTokens(tokens, ref ignored);
+    }
+
+    private static string FormatTokens(IEnumerable<SqlToken> tokens, ref bool isTruncated)
+    {
         var sb = new StringBuilder();
         SqlToken? prev = null;
 
@@ -846,8 +933,30 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
 
                 if (!noSpace)
                 {
+                    if (sb.Length >= MaxFormattedValueLength)
+                    {
+                        isTruncated = true;
+                        sb.Append('…');
+                        return sb.ToString();
+                    }
                     sb.Append(' ');
                 }
+            }
+
+            int remaining = MaxFormattedValueLength - sb.Length;
+            if (remaining <= 0)
+            {
+                isTruncated = true;
+                sb.Append('…');
+                return sb.ToString();
+            }
+
+            if (tok.Text.Length > remaining)
+            {
+                sb.Append(tok.Text, 0, remaining);
+                sb.Append('…');
+                isTruncated = true;
+                return sb.ToString();
             }
 
             sb.Append(tok.Text);
@@ -866,15 +975,28 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         word.Equals("AS", StringComparison.OrdinalIgnoreCase) ||
         word.Equals("ON", StringComparison.OrdinalIgnoreCase);
 
-    private static List<SqlToken> Tokenize(string sql)
+    private static List<SqlToken> Tokenize(string sql, out bool isTruncated)
     {
+        isTruncated = false;
+        int len = sql.Length;
+        if (len > MaxInputChars)
+        {
+            len = MaxInputChars;
+            isTruncated = true;
+        }
+
         var tokens = new List<SqlToken>();
         int i = 0;
         int line = 1;
-        int len = sql.Length;
 
         while (i < len)
         {
+            if (tokens.Count >= MaxTokens)
+            {
+                isTruncated = true;
+                break;
+            }
+
             char c = sql[i];
 
             if (c == '\n')

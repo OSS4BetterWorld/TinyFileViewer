@@ -42,9 +42,10 @@ public sealed record SqlFieldValuePair(
 public sealed record SqlQueryInsights(
     IReadOnlyList<SqlFieldValuePair> SelectPairs,
     IReadOnlyList<SqlFieldValuePair> WherePairs,
-    IReadOnlyList<SqlFieldValuePair>? InsertPairs = null)
+    IReadOnlyList<SqlFieldValuePair>? InsertPairs = null,
+    bool IsTruncated = false)
 {
-    public static SqlQueryInsights Empty { get; } = new([], [], []);
+    public static SqlQueryInsights Empty { get; } = new([], [], [], false);
 
     public IReadOnlyList<SqlFieldValuePair> InsertPairsList => InsertPairs ?? [];
 
