@@ -97,6 +97,15 @@
                                   ToolTip="Toggle word wrap (Alt+Z)"
                                   Checked="OnCompareWrapChanged"
                                   Unchecked="OnCompareWrapChanged"/>
+                    <ToggleButton x:Name="btn_compare_line_panel"
+                                  Content="Line Compare"
+                                  Style="{StaticResource sc_toggle_btn}"
+                                  Tag="sc_toggle_btn"
+                                  Margin="6,0,0,0"
+                                  IsChecked="True"
+                                  ToolTip="Show or hide bottom Line Compare Viewer panel for selected line"
+                                  Checked="OnLineComparePanelToggleChanged"
+                                  Unchecked="OnLineComparePanelToggleChanged"/>
                     <CheckBox x:Name="chk_compare_ignore_ws"
                               Content="Ignore Whitespace"
                               Tag="sc_checkbox"
@@ -189,8 +198,15 @@
             </DockPanel>
         </Border>
 
-        <!-- Body -->
-        <Grid x:Name="grid_compare_body" Grid.Row="2">
+        <!-- Body + Bottom Line Compare Viewer -->
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition x:Name="row_line_compare" Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Grid x:Name="grid_compare_body" Grid.Row="0">
             <!-- Empty / Prompt View -->
             <Border x:Name="panel_compare_empty" Padding="32">
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -252,6 +268,7 @@
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          VirtualizingStackPanel.IsVirtualizing="True"
                          VirtualizingStackPanel.VirtualizationMode="Recycling"
+                         SelectionChanged="OnDiffListSelectionChanged"
                          MouseLeftButtonUp="OnDiffListMouseLeftButtonUp">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
@@ -323,6 +340,7 @@
                      ScrollViewer.CanContentScroll="True"
                      VirtualizingStackPanel.IsVirtualizing="True"
                      VirtualizingStackPanel.VirtualizationMode="Recycling"
+                     SelectionChanged="OnDiffListSelectionChanged"
                      MouseLeftButtonUp="OnDiffListMouseLeftButtonUp">
                 <ListBox.ItemContainerStyle>
                     <Style TargetType="ListBoxItem">
@@ -407,6 +425,154 @@
                         <TextBlock x:Name="lbl_binary_compare_details" Text="" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </Border>
+            </Border>
+        </Grid>
+
+            <GridSplitter x:Name="splitter_line_compare"
+                          Grid.Row="1"
+                          Height="5"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Center"
+                          ResizeDirection="Rows"
+                          Background="{DynamicResource BorderSubtleBrush}"
+                          Visibility="Collapsed"/>
+
+            <!-- Bottom Line Compare Viewer Panel -->
+            <Border x:Name="panel_line_compare"
+                    Grid.Row="2"
+                    Tag="sc_line_compare_panel"
+                    Background="{DynamicResource BgSecondaryBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="0,1,0,0"
+                    MinHeight="104"
+                    MaxHeight="340"
+                    Visibility="Collapsed">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Panel Header -->
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource BgElevatedBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="0,0,0,1"
+                            Padding="10,5">
+                        <DockPanel LastChildFill="False">
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="Line Compare Viewer"
+                                           FontWeight="SemiBold"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <Border x:Name="badge_line_compare_kind"
+                                        Style="{StaticResource sc_badge}"
+                                        Tag="sc_badge"
+                                        Margin="10,0,0,0"
+                                        Padding="7,2">
+                                    <TextBlock x:Name="lbl_line_compare_meta"
+                                               Text="Select a line"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </Border>
+                            </StackPanel>
+
+                            <Button x:Name="btn_line_compare_close"
+                                    DockPanel.Dock="Right"
+                                    Content="×"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Padding="6,1"
+                                    ToolTip="Hide Line Compare Viewer panel"
+                                    Click="OnCloseLineComparePanelClick"/>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Stacked Left & Right Rows -->
+                    <ScrollViewer x:Name="sv_line_compare"
+                                  Grid.Row="1"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto">
+                        <Grid Background="{DynamicResource CodeBgBrush}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="1"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="92"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Row 0: Left Line -->
+                            <Border x:Name="border_line_compare_left_gutter"
+                                    Grid.Row="0"
+                                    Grid.Column="0"
+                                    Background="{DynamicResource BgSecondaryBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="0,0,1,0"
+                                    Padding="8,6">
+                                <TextBlock x:Name="lbl_line_compare_left_num"
+                                           Text="LEFT"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           TextAlignment="Right"
+                                           VerticalAlignment="Top"/>
+                            </Border>
+                            <Border x:Name="border_line_compare_left"
+                                    Grid.Row="0"
+                                    Grid.Column="1"
+                                    Padding="8,6">
+                                <TextBox x:Name="txt_line_compare_left"
+                                         IsReadOnly="True"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         FontFamily="Consolas"
+                                         FontSize="12.5"
+                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                         TextWrapping="{Binding DiffTextWrapping, ElementName=ctrl_file_compare}"
+                                         Padding="0"/>
+                            </Border>
+
+                            <!-- Divider -->
+                            <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource BorderSubtleBrush}"/>
+
+                            <!-- Row 1: Right Line -->
+                            <Border x:Name="border_line_compare_right_gutter"
+                                    Grid.Row="2"
+                                    Grid.Column="0"
+                                    Background="{DynamicResource BgSecondaryBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="0,0,1,0"
+                                    Padding="8,6">
+                                <TextBlock x:Name="lbl_line_compare_right_num"
+                                           Text="RIGHT"
+                                           FontFamily="Consolas"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           TextAlignment="Right"
+                                           VerticalAlignment="Top"/>
+                            </Border>
+                            <Border x:Name="border_line_compare_right"
+                                    Grid.Row="2"
+                                    Grid.Column="1"
+                                    Padding="8,6">
+                                <TextBox x:Name="txt_line_compare_right"
+                                         IsReadOnly="True"
+                                         BorderThickness="0"
+                                         Background="Transparent"
+                                         FontFamily="Consolas"
+                                         FontSize="12.5"
+                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                         TextWrapping="{Binding DiffTextWrapping, ElementName=ctrl_file_compare}"
+                                         Padding="0"/>
+                            </Border>
+                        </Grid>
+                    </ScrollViewer>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

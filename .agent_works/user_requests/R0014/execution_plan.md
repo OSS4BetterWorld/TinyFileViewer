@@ -1,13 +1,16 @@
-# Execution Plan - R0014
+# R0014 - Execution Plan
 
-1. **Darker DataGrid Column & Row Headers in Dark Mode**:
-   - Add `DataGridHeaderBgColor` and `DataGridHeaderBgBrush` to `DarkTheme.xaml` (`#0C0F14`, darker than `BgPrimaryColor` `#12151C` and `BgSecondaryColor` `#1A1F29`) and `LightTheme.xaml` (`#F1F5F9`).
-   - Add `sc_datagrid_column_header` and `sc_datagrid_row_header` styles in `ComponentStyles.xaml` using `{DynamicResource DataGridHeaderBgBrush}` and wire them into `sc_datagrid_virtual` so both `CsvViewerControl` and `XlsxViewerControl` use them.
-   - Update `CsvViewerControl.xaml` to inherit `sc_datagrid_column_header` / `sc_datagrid_row_header` (keeping `RowNumber` content binding on row header).
-2. **Ctrl+Tab Workspace Switching**:
-   - Add `CycleWorkspace(bool forward = true)` to `WorkspacePickerControl` to cycle through `_appData.State.Workspaces` (wrapping around), call `SetActiveWorkspace`, refresh the picker, and raise `ActiveWorkspaceChanged` and `StatusChanged`.
-   - Handle `Key.Tab` with `ModifierKeys.Control` (and `ModifierKeys.Shift` for reverse) in `MainWindow.OnWindowPreviewKeyDown`, setting `e.Handled = true`.
-3. **Tests & Verification**:
-   - Add theme brush verification in `ImageAndThemeTests.cs` to ensure `DataGridHeaderBgBrush` is defined in both Dark and Light themes and is darker than `BgPrimaryBrush` in Dark theme.
-   - Add testcase `testcases/TC_R0014_DataGridHeadersAndCtrlTab/scenario.md`.
-   - Run `dotnet test` and commit changes.
+1. **Line Compare Viewer Panel XAML (`Presentation/Controls/FileCompareControl.xaml`)**
+   - Add `btn_compare_line_panel` (`ToggleButton`, `sc_toggle_btn`) in `tb_compare_options` to toggle the bottom Line Compare Viewer panel.
+   - Split `grid_compare_body` into main compare area (Row 0), `GridSplitter` (`splitter_line_compare`, Row 1), and bottom `panel_line_compare` (`Border`, Row 2).
+   - Inside `panel_line_compare`, render header (`Line Compare Viewer`, metadata label, close button `btn_line_compare_close`) and a `ScrollViewer` (`sv_line_compare`) with two stacked rows: Left line (`txt_line_compare_left`) and Right line (`txt_line_compare_right`), bound to `DiffTextWrapping`.
+
+2. **Selection & Wrap Synchronization (`Presentation/Controls/FileCompareControl.xaml.cs`)**
+   - Handle `SelectionChanged` on `lst_compare_side_by_side` and `lst_compare_unified` to update `panel_line_compare` with the selected `SideBySideRowVm` or `UnifiedRowVm`.
+   - Store `DiffLineKind` and line numbers on `SideBySideRowVm` / `UnifiedRowVm` so `panel_line_compare` displays accurate status, line numbers, and diff-colored row backgrounds.
+   - Synchronize `sv_line_compare.HorizontalScrollBarVisibility` in `SetLineWrap(bool wrap)`.
+
+3. **Tests, Testcase & Verification**
+   - Add unit tests verifying `FileCompareControl` line wrap toggling and Line Compare Viewer panel population when a diff row is selected.
+   - Add `testcases/TC016/scenario.md`.
+   - Run `dotnet test` and commit `FileCompareControl` + test/doc changes.

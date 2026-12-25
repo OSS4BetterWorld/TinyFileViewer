@@ -1,16 +1,6 @@
-# Execution Report - R0014
+# R0014 - Execution Report
 
-## Status: Completed
-
-## Summary
-Updated DataGrid column and row headers to use a darker background (`#0C0F14`) in dark mode across both CSV and XLSX viewers, and added `Ctrl+Tab` / `Ctrl+Shift+Tab` keyboard shortcuts to switch workspaces.
-
-## Modified / Added Files
-- `Presentation/Themes/DarkTheme.xaml`
-- `Presentation/Themes/LightTheme.xaml`
-- `Presentation/Themes/ComponentStyles.xaml`
-- `Presentation/Controls/CsvViewerControl.xaml`
-- `Presentation/Controls/WorkspacePickerControl.xaml.cs`
-- `MainWindow.xaml.cs`
-- `tests/TinyFileViewer.Tests/ImageAndThemeTests.cs`
-- `testcases/TC_R0014_DataGridHeadersAndCtrlTab/scenario.md`
+- **Status**: Completed
+- **Build & Test**: `dotnet test tests/TinyFileViewer.Tests/TinyFileViewer.Tests.csproj`
+  - **Result**: Passed! Failed: 0, Passed: 308, Skipped: 0, Total: 308 (Duration: 2 s)
+- **Testcase**: `testcases/TC016/scenario.md`

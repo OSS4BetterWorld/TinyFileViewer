@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Controls;
 using TinyFileViewer.Presentation.Controls;
 
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace TinyFileViewer.Tests;
 
 public class LineWrapModeTests
@@ -49,14 +51,54 @@ public class LineWrapModeTests
         });
     }
 
+    [Fact]
+    public void FileCompareControl_SelectDiffRowForLineCompare_DisplaysBothLinesInBottomPanel()
+    {
+        RunOnStaThread(() =>
+        {
+            EnsureWpfResourcesLoaded();
+            var control = new FileCompareControl();
+
+            Assert.False(control.IsLineComparePanelVisible);
+
+            var row = new TinyFileViewer.Domain.DiffRow(
+                LeftLineNumber: 12,
+                LeftText: "const value = oldCall(a, b);",
+                RightLineNumber: 12,
+                RightText: "const value = newCall(a, c);",
+                Kind: TinyFileViewer.Domain.DiffLineKind.Modified,
+                HunkIndex: 0);
+
+            control.SelectDiffRowForLineCompare(row);
+
+            Assert.True(control.IsLineComparePanelVisible);
+            Assert.Equal("const value = oldCall(a, b);", control.LineCompareLeftText);
+            Assert.Equal("const value = newCall(a, c);", control.LineCompareRightText);
+
+            control.SelectDiffRowForLineCompare(null);
+            Assert.False(control.IsLineComparePanelVisible);
+        });
+    }
+
     private static void EnsureWpfResourcesLoaded()
     {
+        System.Windows.Application.ResourceAssembly ??= typeof(FileCompareControl).Assembly;
         if (System.Windows.Application.Current is null)
         {
-            _ = new System.Windows.Application();
+            try
+            {
+                _ = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            }
+            catch (InvalidOperationException)
+            {
+                // Another test class created the AppDomain's Application instance concurrently.
+            }
         }
 
-        var resources = System.Windows.Application.Current!.Resources;
+        var app = System.Windows.Application.Current;
+        if (app is null) return;
+
+        var resources = app.Resources;
         if (resources.MergedDictionaries.Count == 0)
         {
             resources.MergedDictionaries.Add(new ResourceDictionary

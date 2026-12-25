@@ -1,13 +1,14 @@
-# Walkthrough - R0014: Darker DataGrid Headers & Ctrl+Tab Workspace Switch
+# R0014 - Walkthrough
 
-## Changes Made
-1. **Darker DataGrid Column & Row Headers in Dark Mode**:
-   - Added `DataGridHeaderBgColor` and `DataGridHeaderBgBrush` to `Presentation/Themes/DarkTheme.xaml` (`#0C0F14`, darker than `BgPrimaryColor` `#12151C` and `BgSecondaryColor` `#1A1F29`) and `Presentation/Themes/LightTheme.xaml` (`#F1F5F9`).
-   - Added shared styles `sc_datagrid_column_header` and `sc_datagrid_row_header` in `Presentation/Themes/ComponentStyles.xaml` referencing `{DynamicResource DataGridHeaderBgBrush}` and attached them to `sc_datagrid_virtual` so both `CsvViewerControl` and `XlsxViewerControl` use them.
-   - Updated `Presentation/Controls/CsvViewerControl.xaml` to base its `ColumnHeaderStyle` and `RowHeaderStyle` on `sc_datagrid_column_header` and `sc_datagrid_row_header`.
-2. **Ctrl+Tab Workspace Switching**:
-   - Added `CycleWorkspace(bool forward = true)` to `Presentation/Controls/WorkspacePickerControl.xaml.cs` to cycle through workspaces and trigger `ActiveWorkspaceChanged` and `StatusChanged`.
-   - Handled `Key.Tab` with `ModifierKeys.Control` (and `ModifierKeys.Shift` for reverse direction) in `MainWindow.OnWindowPreviewKeyDown`.
-3. **Tests**:
-   - Added `DarkAndLightThemes_DefineDataGridHeaderBgColor_AndDarkIsDarkerThanBgPrimary` in `tests/TinyFileViewer.Tests/ImageAndThemeTests.cs`.
-   - Added `testcases/TC_R0014_DataGridHeadersAndCtrlTab/scenario.md`.
+## Summary
+Updated `FileCompareControl` with a bottom **Line Compare Viewer** panel and synchronized line wrap:
+
+1. **Line Compare Viewer Panel (`Presentation/Controls/FileCompareControl.xaml`)**:
+   - Added `btn_compare_line_panel` (`Line Compare`) toggle button in `tb_compare_options`.
+   - Added `splitter_line_compare` (`GridSplitter`) and `panel_line_compare` at the bottom of `FileCompareControl`.
+   - Displays the selected diff row with **Left line in Row 1** (`txt_line_compare_left`) and **Right line in Row 2** (`txt_line_compare_right`), along with line numbers (`LEFT L#`, `RIGHT L#`) and diff status metadata (`lbl_line_compare_meta`), plus a close button (`btn_line_compare_close`).
+
+2. **Selection & Wrap Synchronization (`Presentation/Controls/FileCompareControl.xaml.cs`)**:
+   - Attached `SourceRow` (`DiffRow`) to `SideBySideRowVm` and `UnifiedRowVm`.
+   - Handled `SelectionChanged` on `lst_compare_side_by_side` and `lst_compare_unified` to populate `panel_line_compare` with diff-colored backgrounds and line numbers.
+   - Synchronized `DiffTextWrapping` and `sv_line_compare.HorizontalScrollBarVisibility` with `btn_compare_wrap` / `SetLineWrap(bool)`.

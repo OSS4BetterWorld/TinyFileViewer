@@ -28,7 +28,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
         string RightText,
         Brush RightBg,
         Brush RightFg,
-        int HunkIndex);
+        int HunkIndex,
+        DiffRow SourceRow);
 
     private sealed record UnifiedRowVm(
         string LeftLineText,
@@ -37,7 +38,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
         string LineText,
         Brush RowBg,
         Brush RowFg,
-        int HunkIndex);
+        int HunkIndex,
+        DiffRow SourceRow);
 
     private IFileCompareService? _compareService;
     private IFileTypeDetector? _fileTypeDetector;
@@ -46,6 +48,7 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
     private string? _leftPath;
     private string? _rightPath;
     private TextDiffResult? _lastTextDiff;
+    private DiffRow? _selectedLineCompareRow;
     private bool _isUnifiedView;
     private bool _isUpdatingSelectors;
     private int _currentHunkCursor = -1;
@@ -136,6 +139,10 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
         if (_lastTextDiff is not null)
         {
             RenderTextDiff(_lastTextDiff);
+        }
+        if (_selectedLineCompareRow is not null)
+        {
+            UpdateLineComparePanel(_selectedLineCompareRow);
         }
     }
 
@@ -321,7 +328,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.RightText ?? string.Empty,
                         Brushes.Transparent,
                         primaryFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     unifiedItems.Add(new UnifiedRowVm(
                         row.LeftLineNumber?.ToString() ?? string.Empty,
                         row.RightLineNumber?.ToString() ?? string.Empty,
@@ -329,7 +337,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.LeftText ?? string.Empty,
                         Brushes.Transparent,
                         primaryFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     break;
 
                 case DiffLineKind.Added:
@@ -342,7 +351,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.RightText ?? string.Empty,
                         addedBg,
                         addedFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     unifiedItems.Add(new UnifiedRowVm(
                         string.Empty,
                         row.RightLineNumber?.ToString() ?? string.Empty,
@@ -350,7 +360,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.RightText ?? string.Empty,
                         addedBg,
                         addedFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     break;
 
                 case DiffLineKind.Removed:
@@ -363,7 +374,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         string.Empty,
                         placeholderBg,
                         primaryFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     unifiedItems.Add(new UnifiedRowVm(
                         row.LeftLineNumber?.ToString() ?? string.Empty,
                         string.Empty,
@@ -371,7 +383,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.LeftText ?? string.Empty,
                         removedBg,
                         removedFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     break;
 
                 case DiffLineKind.Modified:
@@ -384,7 +397,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.RightText ?? string.Empty,
                         modifiedBg,
                         modifiedFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     unifiedItems.Add(new UnifiedRowVm(
                         row.LeftLineNumber?.ToString() ?? string.Empty,
                         string.Empty,
@@ -392,7 +406,8 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.LeftText ?? string.Empty,
                         removedBg,
                         removedFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     unifiedItems.Add(new UnifiedRowVm(
                         string.Empty,
                         row.RightLineNumber?.ToString() ?? string.Empty,
@@ -400,13 +415,15 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
                         row.RightText ?? string.Empty,
                         addedBg,
                         addedFg,
-                        row.HunkIndex));
+                        row.HunkIndex,
+                        row));
                     break;
             }
         }
 
         lst_compare_side_by_side.ItemsSource = sbsItems;
         lst_compare_unified.ItemsSource = unifiedItems;
+        UpdateLineComparePanel(null);
     }
 
     private async Task CompareImagesAsync(string leftPath, string rightPath)
@@ -547,6 +564,12 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
         lst_compare_unified.Visibility = visiblePanel == lst_compare_unified ? Visibility.Visible : Visibility.Collapsed;
         panel_compare_images.Visibility = visiblePanel == panel_compare_images ? Visibility.Visible : Visibility.Collapsed;
         panel_compare_binary.Visibility = visiblePanel == panel_compare_binary ? Visibility.Visible : Visibility.Collapsed;
+
+        bool isTextDiffVisible = visiblePanel == panel_compare_side_by_side || visiblePanel == lst_compare_unified;
+        if (!isTextDiffVisible)
+        {
+            UpdateLineComparePanel(null);
+        }
     }
 
     private Brush GetBrush(string key, Brush fallback) =>
@@ -625,6 +648,11 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
         ScrollViewer.SetHorizontalScrollBarVisibility(
             lst_compare_unified,
             wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        if (sv_line_compare is not null)
+        {
+            sv_line_compare.HorizontalScrollBarVisibility =
+                wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        }
 
         if (btn_compare_wrap.IsChecked != wrap)
         {
@@ -634,9 +662,114 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
         StatusChanged?.Invoke(this, wrap ? "Word Wrap: ON" : "Word Wrap: OFF");
     }
 
+    public bool IsLineComparePanelVisible => panel_line_compare.Visibility == Visibility.Visible;
+    public string LineCompareLeftText => txt_line_compare_left.Text;
+    public string LineCompareRightText => txt_line_compare_right.Text;
+
+    public void SelectDiffRowForLineCompare(DiffRow? row) => UpdateLineComparePanel(row);
+
     private void OnCompareWrapChanged(object sender, RoutedEventArgs e)
     {
         SetLineWrap(btn_compare_wrap.IsChecked == true);
+    }
+
+    private void OnLineComparePanelToggleChanged(object sender, RoutedEventArgs e)
+    {
+        if (panel_line_compare is null || splitter_line_compare is null) return;
+
+        if (btn_compare_line_panel.IsChecked == true)
+        {
+            UpdateLineComparePanelFromCurrentSelection();
+        }
+        else
+        {
+            panel_line_compare.Visibility = Visibility.Collapsed;
+            splitter_line_compare.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void OnCloseLineComparePanelClick(object sender, RoutedEventArgs e)
+    {
+        btn_compare_line_panel.IsChecked = false;
+    }
+
+    private void OnDiffListSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateLineComparePanelFromCurrentSelection();
+    }
+
+    private void UpdateLineComparePanelFromCurrentSelection()
+    {
+        DiffRow? selected = _isUnifiedView
+            ? (lst_compare_unified.SelectedItem as UnifiedRowVm)?.SourceRow
+            : (lst_compare_side_by_side.SelectedItem as SideBySideRowVm)?.SourceRow;
+
+        UpdateLineComparePanel(selected);
+    }
+
+    private void UpdateLineComparePanel(DiffRow? row)
+    {
+        _selectedLineCompareRow = row;
+        bool shouldShow = row is not null && btn_compare_line_panel.IsChecked == true;
+
+        panel_line_compare.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
+        splitter_line_compare.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
+
+        if (row is null)
+        {
+            lbl_line_compare_meta.Text = "Select a line";
+            lbl_line_compare_left_num.Text = "LEFT";
+            lbl_line_compare_right_num.Text = "RIGHT";
+            txt_line_compare_left.Text = string.Empty;
+            txt_line_compare_right.Text = string.Empty;
+            return;
+        }
+
+        string leftNumText = row.LeftLineNumber is int ln ? $"LEFT L{ln}" : "LEFT —";
+        string rightNumText = row.RightLineNumber is int rn ? $"RIGHT L{rn}" : "RIGHT —";
+
+        lbl_line_compare_meta.Text = $"{row.Kind}  |  {leftNumText}  vs  {rightNumText}";
+        lbl_line_compare_left_num.Text = leftNumText;
+        lbl_line_compare_right_num.Text = rightNumText;
+        txt_line_compare_left.Text = row.LeftText ?? string.Empty;
+        txt_line_compare_right.Text = row.RightText ?? string.Empty;
+
+        Brush addedBg = GetBrush("DiffAddedBgBrush", Brushes.DarkGreen);
+        Brush removedBg = GetBrush("DiffRemovedBgBrush", Brushes.DarkRed);
+        Brush modifiedBg = GetBrush("DiffModifiedBgBrush", Brushes.DarkGoldenrod);
+        Brush placeholderBg = GetBrush("DiffPlaceholderBgBrush", Brushes.Transparent);
+        Brush addedFg = GetBrush("DiffAddedFgBrush", Brushes.LightGreen);
+        Brush removedFg = GetBrush("DiffRemovedFgBrush", Brushes.LightCoral);
+        Brush modifiedFg = GetBrush("DiffModifiedFgBrush", Brushes.Gold);
+        Brush primaryFg = GetBrush("TextPrimaryBrush", Brushes.White);
+
+        switch (row.Kind)
+        {
+            case DiffLineKind.Added:
+                border_line_compare_left.Background = placeholderBg;
+                txt_line_compare_left.Foreground = primaryFg;
+                border_line_compare_right.Background = addedBg;
+                txt_line_compare_right.Foreground = addedFg;
+                break;
+            case DiffLineKind.Removed:
+                border_line_compare_left.Background = removedBg;
+                txt_line_compare_left.Foreground = removedFg;
+                border_line_compare_right.Background = placeholderBg;
+                txt_line_compare_right.Foreground = primaryFg;
+                break;
+            case DiffLineKind.Modified:
+                border_line_compare_left.Background = modifiedBg;
+                txt_line_compare_left.Foreground = modifiedFg;
+                border_line_compare_right.Background = modifiedBg;
+                txt_line_compare_right.Foreground = modifiedFg;
+                break;
+            default:
+                border_line_compare_left.Background = Brushes.Transparent;
+                txt_line_compare_left.Foreground = primaryFg;
+                border_line_compare_right.Background = Brushes.Transparent;
+                txt_line_compare_right.Foreground = primaryFg;
+                break;
+        }
     }
 
     private void OnViewModeToggleClick(object sender, RoutedEventArgs e)
