@@ -131,4 +131,53 @@ public class SqlQueryAnalyzerTests
         Assert.Equal("price", result.WherePairs[3].Key);
         Assert.Equal("<> 0", result.WherePairs[3].DisplayValue);
     }
+
+    [Fact]
+    public void Analyze_InsertWithColumnsAndMultipleValueTuples_ExtractsPairs()
+    {
+        const string sql = """
+            INSERT INTO dbo.users (id, username, status, created_at)
+            VALUES
+                (1, 'alice', 'active', NOW()),
+                (2, 'bob', 'pending', '2026-12-25');
+            """;
+
+        SqlQueryInsights result = _analyzer.Analyze(sql);
+
+        Assert.Equal(8, result.InsertPairsList.Count);
+        Assert.Equal(SqlClauseKind.Insert, result.InsertPairsList[0].Clause);
+        Assert.Equal(("id", "1"), (result.InsertPairsList[0].Key, result.InsertPairsList[0].DisplayValue));
+        Assert.Equal(("username", "'alice'"), (result.InsertPairsList[1].Key, result.InsertPairsList[1].DisplayValue));
+        Assert.Equal(("status", "'active'"), (result.InsertPairsList[2].Key, result.InsertPairsList[2].DisplayValue));
+        Assert.Equal(("created_at", "NOW()"), (result.InsertPairsList[3].Key, result.InsertPairsList[3].DisplayValue));
+        Assert.Equal(("id", "2"), (result.InsertPairsList[4].Key, result.InsertPairsList[4].DisplayValue));
+        Assert.Equal(("username", "'bob'"), (result.InsertPairsList[5].Key, result.InsertPairsList[5].DisplayValue));
+        Assert.Equal(("status", "'pending'"), (result.InsertPairsList[6].Key, result.InsertPairsList[6].DisplayValue));
+        Assert.Equal(("created_at", "'2026-12-25'"), (result.InsertPairsList[7].Key, result.InsertPairsList[7].DisplayValue));
+    }
+
+    [Fact]
+    public void Analyze_InsertWithoutColumnsAndSetSyntaxAndInsertSelect_ExtractsCleanly()
+    {
+        const string sql = """
+            INSERT INTO items VALUES (10, 'widget');
+            INSERT INTO settings SET k = 'theme', v = 'dark';
+            INSERT INTO archive (id, name)
+            SELECT u.id, u.name AS user_name
+            FROM users u
+            WHERE u.archived = 1;
+            """;
+
+        SqlQueryInsights result = _analyzer.Analyze(sql);
+
+        Assert.Equal(4, result.InsertPairsList.Count);
+        Assert.Equal(("col_1", "10"), (result.InsertPairsList[0].Key, result.InsertPairsList[0].DisplayValue));
+        Assert.Equal(("col_2", "'widget'"), (result.InsertPairsList[1].Key, result.InsertPairsList[1].DisplayValue));
+        Assert.Equal(("k", "'theme'"), (result.InsertPairsList[2].Key, result.InsertPairsList[2].DisplayValue));
+        Assert.Equal(("v", "'dark'"), (result.InsertPairsList[3].Key, result.InsertPairsList[3].DisplayValue));
+
+        Assert.Equal(2, result.SelectPairs.Count);
+        Assert.Single(result.WherePairs);
+        Assert.Equal(("u.archived", "1"), (result.WherePairs[0].Key, result.WherePairs[0].DisplayValue));
+    }
 }

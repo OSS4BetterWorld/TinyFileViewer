@@ -103,7 +103,7 @@
                               Visibility="Collapsed"
                               Checked="OnSqlPanelToggled"
                               Unchecked="OnSqlPanelToggled"
-                              ToolTip="Show or collapse SQL SELECT / WHERE fields side panel"/>
+                              ToolTip="Show or collapse SQL SELECT / INSERT / WHERE fields side panel"/>
             </WrapPanel>
         </Border>
 
@@ -304,7 +304,7 @@
                                     Padding="8,3"
                                     FontSize="11"
                                     Click="OnSqlCopyAllClick"
-                                    ToolTip="Copy all SELECT and WHERE key-value pairs"/>
+                                    ToolTip="Copy all SELECT, INSERT, and WHERE key-value pairs"/>
                             <Button x:Name="btn_sql_panel_collapse"
                                     Content="»"
                                     Width="26"
@@ -381,6 +381,57 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
+                            <TextBlock x:Name="lbl_sql_insert_header"
+                                       Text="INSERT (0)"
+                                       Style="{StaticResource sc_section_header}"
+                                       Tag="sc_section_header"
+                                       Margin="0,10,0,4"
+                                       Visibility="Collapsed"/>
+                            <ItemsControl x:Name="ic_sql_insert_pairs" Tag="sc_sql_pairs_list">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Tag="sc_sql_pair_row"
+                                                Background="{DynamicResource BgElevatedBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="4"
+                                                Padding="8,5"
+                                                Margin="0,0,0,4"
+                                                Cursor="Hand"
+                                                MouseLeftButtonUp="OnSqlPairRowClick"
+                                                ToolTip="Click to jump to line">
+                                            <Border.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="Copy Key = Value" Click="OnSqlPairCopyClick"/>
+                                                    <MenuItem Header="Copy Value" Click="OnSqlPairCopyValueClick"/>
+                                                    <MenuItem Header="Go to Line" Click="OnSqlPairGoToLineClick"/>
+                                                </ContextMenu>
+                                            </Border.ContextMenu>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" MinWidth="90" MaxWidth="145"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding Key}"
+                                                           Foreground="{DynamicResource SyntaxTypeBrush}"
+                                                           FontWeight="SemiBold"
+                                                           FontSize="12"
+                                                           Margin="0,0,8,0"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip="{Binding Key}"/>
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding DisplayValue}"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           FontFamily="Consolas, Cascadia Mono, Courier New"
+                                                           FontSize="12"
+                                                           TextWrapping="Wrap"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
                             <TextBlock x:Name="lbl_sql_where_header"
                                        Text="WHERE (0)"
                                        Style="{StaticResource sc_section_header}"
@@ -433,7 +484,7 @@
                             </ItemsControl>
 
                             <TextBlock x:Name="lbl_sql_empty"
-                                       Text="No SELECT or WHERE fields found."
+                                       Text="No SELECT, INSERT, or WHERE fields found."
                                        Foreground="{DynamicResource TextMutedBrush}"
                                        FontSize="12"
                                        Margin="0,8,0,0"

@@ -1,17 +1,17 @@
 # Test Case: TC_R0018_SqlSidePanel — Collapsible SQL Fields Side Panel
 
 ## Objective
-Verify that opening a `.sql` file (or selecting SQL syntax) displays a collapsible right-side panel showing key-value pairs extracted from `SELECT` and `WHERE` clauses, supports filtering, jumping to lines, copying, and collapsing/expanding.
+Verify that opening a `.sql` file (or selecting SQL syntax) displays a collapsible right-side panel showing key-value pairs extracted from `SELECT`, `INSERT`, and `WHERE` clauses, supports filtering, jumping to lines, copying, and collapsing/expanding.
 
 ## Preconditions
 - TinyFileViewer is running.
-- A `.sql` file containing `SELECT` aliases/columns and `WHERE` predicates is available.
+- A `.sql` file containing `SELECT` aliases/columns, `INSERT` values/assignments, and `WHERE` predicates is available.
 
 ## Steps & Expected Results
 1. **Open `.sql` file**:
    - **Expected**: `TextFileViewerControl` opens with Syntax set to `SQL`, the `SQL Fields` toggle button (`btn_sql_panel_toggle`) is visible and checked, and the right-side panel (`panel_sql_side`) is expanded.
-2. **Inspect SELECT and WHERE pairs**:
-   - **Expected**: `SELECT (N)` and `WHERE (M)` sections display extracted field keys and their values/expressions.
+2. **Inspect SELECT, INSERT, and WHERE pairs**:
+   - **Expected**: `SELECT (N)`, `INSERT (K)`, and `WHERE (M)` sections display extracted field keys and their values/expressions.
 3. **Filter pairs**:
    - Type a field name or value into `txt_sql_filter`.
    - **Expected**: Only matching pairs remain visible and the count badge (`lbl_sql_count`) updates accordingly.

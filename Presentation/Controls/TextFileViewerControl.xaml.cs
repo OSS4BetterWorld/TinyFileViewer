@@ -1669,20 +1669,28 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             ? _sqlInsights.SelectPairs.Where(p => MatchesSqlFilter(p, filter)).ToList()
             : [.. _sqlInsights.SelectPairs];
 
+        List<SqlFieldValuePair> insertList = hasFilter
+            ? _sqlInsights.InsertPairsList.Where(p => MatchesSqlFilter(p, filter)).ToList()
+            : [.. _sqlInsights.InsertPairsList];
+
         List<SqlFieldValuePair> whereList = hasFilter
             ? _sqlInsights.WherePairs.Where(p => MatchesSqlFilter(p, filter)).ToList()
             : [.. _sqlInsights.WherePairs];
 
         ic_sql_select_pairs.ItemsSource = selectList;
+        ic_sql_insert_pairs.ItemsSource = insertList;
         ic_sql_where_pairs.ItemsSource = whereList;
 
         lbl_sql_select_header.Text = $"SELECT ({selectList.Count})";
         lbl_sql_select_header.Visibility = selectList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+        lbl_sql_insert_header.Text = $"INSERT ({insertList.Count})";
+        lbl_sql_insert_header.Visibility = insertList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+
         lbl_sql_where_header.Text = $"WHERE ({whereList.Count})";
         lbl_sql_where_header.Visibility = whereList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        int total = selectList.Count + whereList.Count;
+        int total = selectList.Count + insertList.Count + whereList.Count;
         lbl_sql_count.Text = total.ToString();
         lbl_sql_empty.Visibility = total == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1705,6 +1713,15 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         {
             sb.AppendLine("[SELECT]");
             foreach (var p in _sqlInsights.SelectPairs)
+            {
+                sb.AppendLine($"{p.Key} = {p.DisplayValue}");
+            }
+        }
+        if (_sqlInsights.InsertPairsList.Count > 0)
+        {
+            if (sb.Length > 0) sb.AppendLine();
+            sb.AppendLine("[INSERT]");
+            foreach (var p in _sqlInsights.InsertPairsList)
             {
                 sb.AppendLine($"{p.Key} = {p.DisplayValue}");
             }

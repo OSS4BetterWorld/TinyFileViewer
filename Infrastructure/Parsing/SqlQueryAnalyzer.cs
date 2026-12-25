@@ -58,6 +58,7 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
         }
 
         var selectPairs = new List<SqlFieldValuePair>();
+        var insertPairs = new List<SqlFieldValuePair>();
         var wherePairs = new List<SqlFieldValuePair>();
 
         int statementIndex = 1;
@@ -95,6 +96,12 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
                 continue;
             }
 
+            if (tok.Kind == TokenKind.Word && tok.Text.Equals("INSERT", StringComparison.OrdinalIgnoreCase))
+            {
+                i = ParseInsertClause(tokens, i + 1, depth, statementIndex, insertPairs);
+                continue;
+            }
+
             if (tok.Kind == TokenKind.Word && tok.Text.Equals("WHERE", StringComparison.OrdinalIgnoreCase))
             {
                 i = ParseWhereClause(tokens, i + 1, depth, statementIndex, wherePairs);
@@ -104,7 +111,7 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
             i++;
         }
 
-        return new SqlQueryInsights(selectPairs, wherePairs);
+        return new SqlQueryInsights(selectPairs, wherePairs, insertPairs);
     }
 
     private static int ParseSelectClause(
@@ -206,6 +213,213 @@ public sealed class SqlQueryAnalyzer : ISqlQueryAnalyzer
 
         AddSelectItem(currentItem, statementIndex, output);
         return i;
+    }
+
+    private static int ParseInsertClause(
+        List<SqlToken> tokens,
+        int startIndex,
+        int baseDepth,
+        int statementIndex,
+        List<SqlFieldValuePair> output)
+    {
+        int i = startIndex;
+
+        // Skip optional modifiers (OR IGNORE / OR REPLACE / IGNORE / LOW_PRIORITY / DELAYED / HIGH_PRIORITY / INTO)
+        while (i < tokens.Count && tokens[i].Kind == TokenKind.Word &&
+               (tokens[i].Text.Equals("INTO", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("IGNORE", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("OR", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("REPLACE", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("ABORT", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("FAIL", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("ROLLBACK", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("LOW_PRIORITY", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("HIGH_PRIORITY", StringComparison.OrdinalIgnoreCase) ||
+                tokens[i].Text.Equals("DELAYED", StringComparison.OrdinalIgnoreCase)))
+        {
+            i++;
+        }
+
+        // Consume table name (e.g. schema.table)
+        if (i < tokens.Count && (tokens[i].Kind == TokenKind.Word || tokens[i].Kind == TokenKind.QuotedIdentifier))
+        {
+            i++;
+            while (i + 1 < tokens.Count && tokens[i].Kind == TokenKind.Dot &&
+                   (tokens[i + 1].Kind == TokenKind.Word || tokens[i + 1].Kind == TokenKind.QuotedIdentifier))
+            {
+                i += 2;
+            }
+        }
+
+        // Optional column list: (col1, col2, ...)
+        var columns = new List<string>();
+        if (i < tokens.Count && tokens[i].Kind == TokenKind.OpenParen)
+        {
+            int colStart = i + 1;
+            int colEnd = FindMatchingCloseParen(tokens, i);
+            if (colEnd > colStart)
+            {
+                List<List<SqlToken>> colItems = SplitTopLevelCommaItems(tokens, colStart, colEnd);
+                foreach (var colTokens in colItems)
+                {
+                    if (colTokens.Count > 0)
+                    {
+                        columns.Add(StripIdentifierQuotes(FormatTokens(colTokens)));
+                    }
+                }
+                i = colEnd + 1;
+            }
+        }
+
+        // Case 1: VALUES / VALUE (v1, v2, ...), (...)
+        if (i < tokens.Count && tokens[i].Kind == TokenKind.Word &&
+            (tokens[i].Text.Equals("VALUES", StringComparison.OrdinalIgnoreCase) ||
+             tokens[i].Text.Equals("VALUE", StringComparison.OrdinalIgnoreCase)))
+        {
+            i++;
+            while (i < tokens.Count)
+            {
+                if (tokens[i].Kind == TokenKind.OpenParen)
+                {
+                    int tupleStart = i + 1;
+                    int tupleEnd = FindMatchingCloseParen(tokens, i);
+                    if (tupleEnd < 0) break;
+
+                    List<List<SqlToken>> values = SplitTopLevelCommaItems(tokens, tupleStart, tupleEnd);
+                    for (int idx = 0; idx < values.Count; idx++)
+                    {
+                        List<SqlToken> valTokens = values[idx];
+                        if (valTokens.Count == 0) continue;
+
+                        string key = idx < columns.Count ? columns[idx] : $"col_{idx + 1}";
+                        string val = FormatTokens(valTokens);
+                        output.Add(new SqlFieldValuePair(SqlClauseKind.Insert, key, val, statementIndex, valTokens[0].Line));
+                    }
+
+                    i = tupleEnd + 1;
+                    if (i < tokens.Count && tokens[i].Kind == TokenKind.Comma)
+                    {
+                        i++;
+                        continue;
+                    }
+                    break;
+                }
+                break;
+            }
+            return i;
+        }
+
+        // Case 2: MySQL-style INSERT INTO table SET col1 = val1, col2 = val2
+        if (i < tokens.Count && tokens[i].Kind == TokenKind.Word &&
+            tokens[i].Text.Equals("SET", StringComparison.OrdinalIgnoreCase))
+        {
+            i++;
+            int depth = baseDepth;
+            var currentItem = new List<SqlToken>();
+
+            while (i < tokens.Count)
+            {
+                SqlToken tok = tokens[i];
+                if (tok.Kind == TokenKind.OpenParen) { depth++; currentItem.Add(tok); i++; continue; }
+                if (tok.Kind == TokenKind.CloseParen)
+                {
+                    if (depth == baseDepth) break;
+                    depth--;
+                    currentItem.Add(tok);
+                    i++;
+                    continue;
+                }
+
+                if (depth == baseDepth)
+                {
+                    if (tok.Kind == TokenKind.Semicolon) break;
+                    if (tok.Kind == TokenKind.Word &&
+                        (tok.Text.Equals("WHERE", StringComparison.OrdinalIgnoreCase) ||
+                         tok.Text.Equals("ON", StringComparison.OrdinalIgnoreCase) ||
+                         tok.Text.Equals("RETURNING", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        break;
+                    }
+                    if (tok.Kind == TokenKind.Comma)
+                    {
+                        AddInsertAssignmentItem(currentItem, statementIndex, output);
+                        currentItem.Clear();
+                        i++;
+                        continue;
+                    }
+                }
+
+                currentItem.Add(tok);
+                i++;
+            }
+
+            AddInsertAssignmentItem(currentItem, statementIndex, output);
+            return i;
+        }
+
+        // Case 3: INSERT INTO table [(cols)] SELECT ... -> leave SELECT for the main loop
+        return i;
+    }
+
+    private static void AddInsertAssignmentItem(
+        List<SqlToken> itemTokens,
+        int statementIndex,
+        List<SqlFieldValuePair> output)
+    {
+        if (itemTokens.Count == 0) return;
+
+        int eqIndex = FindTopLevelOperator(itemTokens, "=");
+        if (eqIndex > 0 && eqIndex < itemTokens.Count - 1)
+        {
+            string key = StripIdentifierQuotes(FormatTokens(itemTokens.Take(eqIndex)));
+            string val = FormatTokens(itemTokens.Skip(eqIndex + 1));
+            output.Add(new SqlFieldValuePair(SqlClauseKind.Insert, key, val, statementIndex, itemTokens[0].Line, "="));
+        }
+    }
+
+    private static int FindMatchingCloseParen(List<SqlToken> tokens, int openParenIndex)
+    {
+        int depth = 0;
+        for (int i = openParenIndex; i < tokens.Count; i++)
+        {
+            if (tokens[i].Kind == TokenKind.OpenParen) depth++;
+            else if (tokens[i].Kind == TokenKind.CloseParen)
+            {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static List<List<SqlToken>> SplitTopLevelCommaItems(List<SqlToken> tokens, int startInclusive, int endExclusive)
+    {
+        var items = new List<List<SqlToken>>();
+        var current = new List<SqlToken>();
+        int depth = 0;
+
+        for (int i = startInclusive; i < endExclusive; i++)
+        {
+            SqlToken tok = tokens[i];
+            if (tok.Kind == TokenKind.OpenParen) { depth++; current.Add(tok); continue; }
+            if (tok.Kind == TokenKind.CloseParen) { if (depth > 0) depth--; current.Add(tok); continue; }
+
+            if (depth == 0 && tok.Kind == TokenKind.Comma)
+            {
+                items.Add(current);
+                current = new List<SqlToken>();
+                continue;
+            }
+
+            current.Add(tok);
+        }
+
+        if (current.Count > 0)
+        {
+            items.Add(current);
+        }
+
+        return items;
     }
 
     private static void AddSelectItem(
