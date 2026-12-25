@@ -53,8 +53,12 @@ public partial class MainWindow : Window
     private readonly IAppDataStore _appDataStore = new JsonAppDataStore();
     private readonly TextSyncCoordinator _textSyncCoordinator = new();
 
+    private readonly DualSectionTabStore<DocumentTab> _sections = new();
     private readonly List<DocumentTab> _tabs = [];
     private DocumentTab? _activeTab;
+    private SectionCompareMatch? _currentAutoCompareMatch;
+    private FileCompareControl? _inlineAutoCompareControl;
+    private int _autoCompareVersion;
     private bool _showingHome = true;
     private bool _isUpdatingCombos;
     private bool _bypassClosePrompt;
@@ -88,6 +92,7 @@ public partial class MainWindow : Window
         }
             }
             _tabs.Clear();
+            _sections.ClearAll();
             _imageCache.Clear();
         };
     }
@@ -210,6 +215,7 @@ public partial class MainWindow : Window
         };
 
         _tabs.Add(tab);
+        _sections.AddTab(_sections.IsDualMode ? _sections.FocusedSection : SectionId.Primary, tab, activate: true);
         ActivateTab(tab);
     }
 
@@ -283,10 +289,14 @@ public partial class MainWindow : Window
         multiCtrl.OpenPairCompareRequested += (_, pair) => OpenCompareTab(pair.LeftPath, pair.RightPath);
 
         _tabs.Add(tab);
+        _sections.AddTab(_sections.IsDualMode ? _sections.FocusedSection : SectionId.Primary, tab, activate: true);
         ActivateTab(tab);
     }
 
-    public async Task OpenFileAsync(string filePath, bool activateTab = true)
+    public Task OpenFileAsync(string filePath, bool activateTab = true) =>
+        OpenFileAsync(filePath, activateTab, targetSection: null);
+
+    public async Task OpenFileAsync(string filePath, bool activateTab, SectionId? targetSection)
     {
         if (!File.Exists(filePath))
         {
@@ -295,7 +305,14 @@ public partial class MainWindow : Window
         }
 
         string fullPath = Path.GetFullPath(filePath);
-        var existing = _tabs.FirstOrDefault(t => !t.IsCompare && string.Equals(t.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
+        SectionId section = _sections.IsDualMode
+            ? (targetSection ?? _sections.FocusedSection)
+            : SectionId.Primary;
+
+        // In dual mode, deduplicate only within the target section so the same file can be
+        // opened or compared across both sections when desired.
+        var searchPool = _sections.IsDualMode ? _sections.GetTabs(section) : _tabs;
+        var existing = searchPool.FirstOrDefault(t => !t.IsCompare && string.Equals(t.FilePath, fullPath, StringComparison.OrdinalIgnoreCase));
         if (existing is not null)
         {
             if (activateTab)
@@ -482,6 +499,7 @@ public partial class MainWindow : Window
             }
 
             _tabs.Add(tab);
+            _sections.AddTab(section, tab, activateTab);
             _appDataStore.RecordRecentDocument(fullPath, kind);
             ctrl_doc_center.Refresh();
             if (activateTab)
@@ -503,14 +521,59 @@ public partial class MainWindow : Window
 
     private void ActivateTab(DocumentTab tab)
     {
+        var section = _sections.FindSectionOf(tab) ?? SectionId.Primary;
+        _sections.SetActiveTab(section, tab);
+        _sections.FocusedSection = section;
+
         _activeTab = tab;
         _showingHome = false;
 
         ctrl_doc_center.Visibility = Visibility.Collapsed;
-        grid_tab_content.Children.Clear();
-        grid_tab_content.Children.Add(tab.ViewerControl);
-        grid_tab_content.Visibility = Visibility.Visible;
 
+        if (_sections.IsDualMode)
+        {
+            grid_tab_content.Children.Clear();
+            grid_tab_content.Visibility = Visibility.Collapsed;
+            grid_dual_container.Visibility = Visibility.Visible;
+            SyncDualSectionContentHosts();
+            UpdateSectionFocusBorders();
+        }
+        else
+        {
+            ClearDualSectionContentHosts();
+            grid_dual_container.Visibility = Visibility.Collapsed;
+            grid_tab_content.Children.Clear();
+            grid_tab_content.Children.Add(tab.ViewerControl);
+            grid_tab_content.Visibility = Visibility.Visible;
+        }
+
+        UpdateHeaderForFocusedTab(tab);
+
+        if (_textSyncCoordinator.IsEnabled &&
+            _textSyncCoordinator.LastPosition is { } lastPos &&
+            tab.ViewerControl is TextFileViewerControl syncedViewer)
+        {
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Loaded,
+                () =>
+                {
+                    if (_activeTab == tab && _textSyncCoordinator.IsEnabled)
+                    {
+                        syncedViewer.ApplySyncedCursorPosition(lastPos, scrollIntoView: true);
+                    }
+                });
+        }
+
+        RenderTabStrip();
+
+        if (_sections.IsDualMode)
+        {
+            _ = EvaluateAutoCompareAsync();
+        }
+    }
+
+    private void UpdateHeaderForFocusedTab(DocumentTab tab)
+    {
         lbl_file_kind.Text = tab.IsCompare ? "COMPARE" : tab.Kind.ToString().ToUpperInvariant();
         badge_file_kind.Visibility = Visibility.Visible;
         if (tab.IsCompare && tab.ViewerControl is FileCompareControl cmp)
@@ -535,23 +598,6 @@ public partial class MainWindow : Window
         UpdateStatusMaxLineInfo(tab.ViewerControl is TextFileViewerControl tv ? tv.MaxLineInfo : null);
         UpdateWindowTitleForTab(tab);
         SyncEditModeButton(tab);
-
-        if (_textSyncCoordinator.IsEnabled &&
-            _textSyncCoordinator.LastPosition is { } lastPos &&
-            tab.ViewerControl is TextFileViewerControl syncedViewer)
-        {
-            Dispatcher.BeginInvoke(
-                DispatcherPriority.Loaded,
-                () =>
-                {
-                    if (_activeTab == tab && _textSyncCoordinator.IsEnabled)
-                    {
-                        syncedViewer.ApplySyncedCursorPosition(lastPos, scrollIntoView: true);
-                    }
-                });
-        }
-
-        RenderTabStrip();
     }
 
     private void UpdateWindowTitleForTab(DocumentTab tab)
@@ -636,6 +682,10 @@ public partial class MainWindow : Window
 
         ShowToastNotification("File Saved", $"Saved '{savedFileName}' and switched to Read-Only mode.");
         RenderTabStrip();
+        if (_sections.IsDualMode)
+        {
+            _ = EvaluateAutoCompareAsync();
+        }
     }
 
     private async Task RenameFilesAsync(IReadOnlyList<string> filePaths)
@@ -833,6 +883,10 @@ public partial class MainWindow : Window
             lbl_file_path.Text = fullNew;
             UpdateWindowTitleForTab(tab);
         }
+        if (_sections.IsDualMode)
+        {
+            _ = EvaluateAutoCompareAsync();
+        }
     }
 
     private void ShowToastNotification(string title, string message, int durationSeconds = 3)
@@ -864,6 +918,8 @@ public partial class MainWindow : Window
     {
         _showingHome = true;
         grid_tab_content.Visibility = Visibility.Collapsed;
+        grid_dual_container.Visibility = Visibility.Collapsed;
+        HideAutoCompareInlineDiff();
         ctrl_doc_center.Refresh();
         ctrl_doc_center.Visibility = Visibility.Visible;
 
@@ -891,11 +947,14 @@ public partial class MainWindow : Window
         int index = _tabs.IndexOf(tab);
         if (index < 0) return;
 
+        bool wasActiveFocused = _activeTab == tab;
         _tabs.RemoveAt(index);
-        if (_activeTab == tab)
-        {
-            grid_tab_content.Children.Clear();
-        }
+        _sections.RemoveTab(tab, out var closedSection, out var sectionNextActive);
+
+        grid_tab_content.Children.Remove(tab.ViewerControl);
+        grid_section1_content.Children.Remove(tab.ViewerControl);
+        grid_section2_content.Children.Remove(tab.ViewerControl);
+
         tab.Source?.Dispose();
         if (tab.ViewerControl is IDisposable disposableViewer && !ReferenceEquals(disposableViewer, tab.Source))
         {
@@ -909,7 +968,27 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (_activeTab == tab)
+        if (_sections.IsDualMode)
+        {
+            if (wasActiveFocused)
+            {
+                DocumentTab? fallback = sectionNextActive
+                    ?? _sections.GetActiveTab(closedSection == SectionId.Primary ? SectionId.Secondary : SectionId.Primary);
+                if (fallback is not null)
+                {
+                    ActivateTab(fallback);
+                    return;
+                }
+            }
+
+            SyncDualSectionContentHosts();
+            UpdateSectionFocusBorders();
+            RenderTabStrip();
+            _ = EvaluateAutoCompareAsync();
+            return;
+        }
+
+        if (wasActiveFocused)
         {
             int nextIndex = Math.Min(index, _tabs.Count - 1);
             ActivateTab(_tabs[nextIndex]);
@@ -937,16 +1016,19 @@ public partial class MainWindow : Window
             }
 
             _tabs.Remove(tab);
+            _sections.RemoveTab(tab, out _, out _);
+            grid_tab_content.Children.Remove(tab.ViewerControl);
+            grid_section1_content.Children.Remove(tab.ViewerControl);
+            grid_section2_content.Children.Remove(tab.ViewerControl);
             if (_activeTab == tab)
             {
-                grid_tab_content.Children.Clear();
                 _activeTab = null;
             }
             tab.Source?.Dispose();
-        if (tab.ViewerControl is IDisposable disposableViewer && !ReferenceEquals(disposableViewer, tab.Source))
-        {
-            disposableViewer.Dispose();
-        }
+            if (tab.ViewerControl is IDisposable disposableViewer && !ReferenceEquals(disposableViewer, tab.Source))
+            {
+                disposableViewer.Dispose();
+            }
         }
 
         ShowHome();
@@ -954,6 +1036,14 @@ public partial class MainWindow : Window
 
     private void RenderTabStrip()
     {
+        if (_sections.IsDualMode && !_showingHome)
+        {
+            border_tab_strip.Visibility = Visibility.Collapsed;
+            RenderSectionTabList(sp_section1_tabs, SectionId.Primary);
+            RenderSectionTabList(sp_section2_tabs, SectionId.Secondary);
+            return;
+        }
+
         sp_document_tabs.Children.Clear();
         border_tab_strip.Visibility = _tabs.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_tabs.Count == 0) return;
@@ -971,166 +1061,214 @@ public partial class MainWindow : Window
         foreach (var tab in _tabs)
         {
             bool isActive = !_showingHome && _activeTab == tab;
-            string? highlightHex = tab.IsCompare || string.IsNullOrWhiteSpace(tab.FilePath)
-                ? null
-                : _appDataStore.GetFileHighlightColor(tab.FilePath, ctrl_doc_center.ActiveGroupId);
-            Color? highlightColor = HighlightBrushHelper.TryParseHexColor(highlightHex);
+            sp_document_tabs.Children.Add(BuildTabPill(tab, isActive, section: null));
+        }
+    }
 
-            var pill = new Border
+    private void RenderSectionTabList(StackPanel targetPanel, SectionId section)
+    {
+        targetPanel.Children.Clear();
+        var sectionTabs = _sections.GetTabs(section);
+        var sectionActive = _sections.GetActiveTab(section);
+        foreach (var tab in sectionTabs)
+        {
+            bool isActive = sectionActive == tab;
+            targetPanel.Children.Add(BuildTabPill(tab, isActive, section));
+        }
+    }
+
+    private Border BuildTabPill(DocumentTab tab, bool isActive, SectionId? section)
+    {
+        string? highlightHex = tab.IsCompare || string.IsNullOrWhiteSpace(tab.FilePath)
+            ? null
+            : _appDataStore.GetFileHighlightColor(tab.FilePath, ctrl_doc_center.ActiveGroupId);
+        Color? highlightColor = HighlightBrushHelper.TryParseHexColor(highlightHex);
+
+        var pill = new Border
+        {
+            CornerRadius = new CornerRadius(5),
+            Margin = new Thickness(0, 0, 6, 0),
+            Padding = new Thickness(8, 3, 4, 3),
+            ToolTip = tab.IsCompare ? (tab.DisplayTitle ?? "Compare Files") : tab.FilePath
+        };
+        HighlightBrushHelper.ApplyRowHighlightBorder(pill, highlightColor, isActive);
+
+        if (!tab.IsCompare)
+        {
+            var openPaths = _tabs
+                .Where(t => !t.IsCompare && !string.IsNullOrWhiteSpace(t.FilePath))
+                .Select(t => t.FilePath)
+                .ToList();
+            var allMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.All, _fileTypeDetector);
+            var sameTypeMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.SameType, _fileTypeDetector);
+            var sameNameMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.SameName, _fileTypeDetector);
+
+            var tabMenu = new ContextMenu();
+
+            if (_sections.IsDualMode && section is { } currentSection)
             {
-                CornerRadius = new CornerRadius(5),
-                Margin = new Thickness(0, 0, 6, 0),
-                Padding = new Thickness(8, 3, 4, 3),
-                ToolTip = tab.IsCompare ? (tab.DisplayTitle ?? "Compare Files") : tab.FilePath
-            };
-            HighlightBrushHelper.ApplyRowHighlightBorder(pill, highlightColor, isActive);
+                SectionId otherSection = currentSection == SectionId.Primary ? SectionId.Secondary : SectionId.Primary;
+                string otherLabel = otherSection == SectionId.Primary ? "Section 1" : "Section 2";
 
-            if (!tab.IsCompare)
-            {
-                var openPaths = _tabs
-                    .Where(t => !t.IsCompare && !string.IsNullOrWhiteSpace(t.FilePath))
-                    .Select(t => t.FilePath)
-                    .ToList();
-                var allMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.All, _fileTypeDetector);
-                var sameTypeMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.SameType, _fileTypeDetector);
-                var sameNameMatches = CompareTargetSelector.SelectFiles(openPaths, tab.FilePath, CompareGroupMode.SameName, _fileTypeDetector);
+                var moveItem = new MenuItem { Header = $"Move to {otherLabel}" };
+                moveItem.Click += (_, _) => MoveTabToSection(tab, otherSection);
+                tabMenu.Items.Add(moveItem);
 
-                var tabMenu = new ContextMenu();
-                var renameFileItem = new MenuItem { Header = "Rename File..." };
-                renameFileItem.Click += async (_, _) => await RenameFilesAsync([tab.FilePath]);
-                tabMenu.Items.Add(renameFileItem);
-                tabMenu.Items.Add(new Separator());
-
-                var compareWithItem = new MenuItem { Header = "Compare with..." };
-                compareWithItem.Click += (_, _) => OpenCompareTab(tab.FilePath, null);
-                tabMenu.Items.Add(compareWithItem);
-
-                if (_activeTab is { IsCompare: false } activeDoc && activeDoc != tab)
+                var otherActive = _sections.GetActiveTab(otherSection);
+                if (otherActive is { IsCompare: false } && !string.IsNullOrWhiteSpace(otherActive.FilePath))
                 {
-                    var compareWithActiveItem = new MenuItem
-                    {
-                        Header = $"Compare with {Path.GetFileName(activeDoc.FilePath)}"
-                    };
-                    compareWithActiveItem.Click += (_, _) => OpenCompareTab(activeDoc.FilePath, tab.FilePath);
-                    tabMenu.Items.Add(compareWithActiveItem);
+                    var cmpOtherItem = new MenuItem { Header = $"Compare with {otherLabel} ({Path.GetFileName(otherActive.FilePath)})" };
+                    cmpOtherItem.Click += (_, _) => OpenCompareTab(tab.FilePath, otherActive.FilePath);
+                    tabMenu.Items.Add(cmpOtherItem);
                 }
 
                 tabMenu.Items.Add(new Separator());
-
-                var compareAllItem = new MenuItem
-                {
-                    Header = $"Compare All ({allMatches.Count})",
-                    IsEnabled = allMatches.Count >= 2,
-                    ToolTip = allMatches.Count >= 2
-                        ? $"Compare all {allMatches.Count} opened files at once"
-                        : "Open at least 2 files to compare all"
-                };
-                compareAllItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.All);
-                tabMenu.Items.Add(compareAllItem);
-
-                FileKind targetKind = _fileTypeDetector.Detect(tab.FilePath);
-                var compareSameTypeItem = new MenuItem
-                {
-                    Header = $"Compare All Same Type ({sameTypeMatches.Count})",
-                    IsEnabled = sameTypeMatches.Count >= 2,
-                    ToolTip = sameTypeMatches.Count >= 2
-                        ? $"Compare all {sameTypeMatches.Count} opened {targetKind} files at once"
-                        : $"Open at least 2 {targetKind} files to compare"
-                };
-                compareSameTypeItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.SameType);
-                tabMenu.Items.Add(compareSameTypeItem);
-
-                string targetName = Path.GetFileName(tab.FilePath);
-                var compareSameNameItem = new MenuItem
-                {
-                    Header = $"Compare All Same Name ({sameNameMatches.Count})",
-                    IsEnabled = sameNameMatches.Count >= 2,
-                    ToolTip = sameNameMatches.Count >= 2
-                        ? $"Compare all {sameNameMatches.Count} opened files named '{targetName}' at once"
-                        : $"Open at least 2 files named '{targetName}' to compare"
-                };
-                compareSameNameItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.SameName);
-                tabMenu.Items.Add(compareSameNameItem);
-
-                pill.ContextMenu = tabMenu;
             }
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var renameFileItem = new MenuItem { Header = "Rename File..." };
+            renameFileItem.Click += async (_, _) => await RenameFilesAsync([tab.FilePath]);
+            tabMenu.Items.Add(renameFileItem);
+            tabMenu.Items.Add(new Separator());
 
-            var titleBtn = new Button
+            var compareWithItem = new MenuItem { Header = "Compare with..." };
+            compareWithItem.Click += (_, _) => OpenCompareTab(tab.FilePath, null);
+            tabMenu.Items.Add(compareWithItem);
+
+            if (_activeTab is { IsCompare: false } activeDoc && activeDoc != tab)
             {
-                Content = tab.IsCompare
-                    ? (tab.DisplayTitle ?? "Compare Files")
-                    : (tab.HasUnsavedChanges ? "● " : string.Empty) + Path.GetFileName(tab.FilePath),
-                Background = System.Windows.Media.Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(2, 1, 2, 1),
-                FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-            titleBtn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
-            titleBtn.Click += (_, _) => ActivateTab(tab);
-
-            row.Children.Add(titleBtn);
-
-            if (!tab.IsCompare)
-            {
-                string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-                var activeGroup = groupId is not null
-                    ? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == groupId)
-                    : null;
-                bool isPinned = activeGroup?.FilePaths.Any(p => string.Equals(p, tab.FilePath, StringComparison.OrdinalIgnoreCase)) == true;
-
-                var pinBtn = new Button
+                var compareWithActiveItem = new MenuItem
                 {
-                    Content = isPinned ? "Unpin" : "Pin",
-                    Style = (Style)FindResource("sc_btn"),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    FontSize = 10,
-                    Margin = new Thickness(4, 0, 0, 0),
-                    ToolTip = isPinned ? "Unpin from active Document Center group" : "Pin to active Document Center group"
+                    Header = $"Compare with {Path.GetFileName(activeDoc.FilePath)}"
                 };
-                pinBtn.Click += (_, _) =>
-                {
-                    string? targetGroupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-                    if (targetGroupId is null) return;
-
-                    if (isPinned)
-                    {
-                        _appDataStore.UnpinFileFromGroup(targetGroupId, tab.FilePath);
-                        lbl_status_message.Text = $"Unpinned {Path.GetFileName(tab.FilePath)}";
-                    }
-                    else
-                    {
-                        _appDataStore.PinFileToGroup(targetGroupId, tab.FilePath);
-                        lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
-                    }
-
-                    ctrl_doc_center.Refresh();
-                    RenderTabStrip();
-                };
-
-                row.Children.Add(pinBtn);
+                compareWithActiveItem.Click += (_, _) => OpenCompareTab(activeDoc.FilePath, tab.FilePath);
+                tabMenu.Items.Add(compareWithActiveItem);
             }
 
-            var closeBtn = new Button
-            {
-                Content = "×",
-                Background = System.Windows.Media.Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(6, 1, 6, 1),
-                Margin = new Thickness(2, 0, 0, 0),
-                FontWeight = FontWeights.Bold,
-                Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = "Close tab"
-            };
-            closeBtn.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
-            closeBtn.Click += async (_, _) => await CloseTabAsync(tab);
+            tabMenu.Items.Add(new Separator());
 
-            row.Children.Add(closeBtn);
-            pill.Child = row;
-            sp_document_tabs.Children.Add(pill);
+            var compareAllItem = new MenuItem
+            {
+                Header = $"Compare All ({allMatches.Count})",
+                IsEnabled = allMatches.Count >= 2,
+                ToolTip = allMatches.Count >= 2
+                    ? $"Compare all {allMatches.Count} opened files at once"
+                    : "Open at least 2 files to compare all"
+            };
+            compareAllItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.All);
+            tabMenu.Items.Add(compareAllItem);
+
+            FileKind targetKind = _fileTypeDetector.Detect(tab.FilePath);
+            var compareSameTypeItem = new MenuItem
+            {
+                Header = $"Compare All Same Type ({sameTypeMatches.Count})",
+                IsEnabled = sameTypeMatches.Count >= 2,
+                ToolTip = sameTypeMatches.Count >= 2
+                    ? $"Compare all {sameTypeMatches.Count} opened {targetKind} files at once"
+                    : $"Open at least 2 {targetKind} files to compare"
+            };
+            compareSameTypeItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.SameType);
+            tabMenu.Items.Add(compareSameTypeItem);
+
+            string targetName = Path.GetFileName(tab.FilePath);
+            var compareSameNameItem = new MenuItem
+            {
+                Header = $"Compare All Same Name ({sameNameMatches.Count})",
+                IsEnabled = sameNameMatches.Count >= 2,
+                ToolTip = sameNameMatches.Count >= 2
+                    ? $"Compare all {sameNameMatches.Count} opened files named '{targetName}' at once"
+                    : $"Open at least 2 files named '{targetName}' to compare"
+            };
+            compareSameNameItem.Click += (_, _) => OpenCompareGroupFromTab(tab, CompareGroupMode.SameName);
+            tabMenu.Items.Add(compareSameNameItem);
+
+            pill.ContextMenu = tabMenu;
         }
+        else if (_sections.IsDualMode && section is { } cmpSection)
+        {
+            SectionId otherSection = cmpSection == SectionId.Primary ? SectionId.Secondary : SectionId.Primary;
+            string otherLabel = otherSection == SectionId.Primary ? "Section 1" : "Section 2";
+            var tabMenu = new ContextMenu();
+            var moveItem = new MenuItem { Header = $"Move to {otherLabel}" };
+            moveItem.Click += (_, _) => MoveTabToSection(tab, otherSection);
+            tabMenu.Items.Add(moveItem);
+            pill.ContextMenu = tabMenu;
+        }
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+        var titleBtn = new Button
+        {
+            Content = tab.IsCompare
+                ? (tab.DisplayTitle ?? "Compare Files")
+                : (tab.HasUnsavedChanges ? "● " : string.Empty) + Path.GetFileName(tab.FilePath),
+            Background = System.Windows.Media.Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(2, 1, 2, 1),
+            FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Normal,
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        titleBtn.SetResourceReference(Control.ForegroundProperty, "TextPrimaryBrush");
+        titleBtn.Click += (_, _) => ActivateTab(tab);
+
+        row.Children.Add(titleBtn);
+
+        if (!tab.IsCompare)
+        {
+            string? groupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+            var activeGroup = groupId is not null
+                ? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == groupId)
+                : null;
+            bool isPinned = activeGroup?.FilePaths.Any(p => string.Equals(p, tab.FilePath, StringComparison.OrdinalIgnoreCase)) == true;
+
+            var pinBtn = new Button
+            {
+                Content = isPinned ? "Unpin" : "Pin",
+                Style = (Style)FindResource("sc_btn"),
+                Padding = new Thickness(5, 1, 5, 1),
+                FontSize = 10,
+                Margin = new Thickness(4, 0, 0, 0),
+                ToolTip = isPinned ? "Unpin from active Document Center group" : "Pin to active Document Center group"
+            };
+            pinBtn.Click += (_, _) =>
+            {
+                string? targetGroupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+                if (targetGroupId is null) return;
+
+                if (isPinned)
+                {
+                    _appDataStore.UnpinFileFromGroup(targetGroupId, tab.FilePath);
+                    lbl_status_message.Text = $"Unpinned {Path.GetFileName(tab.FilePath)}";
+                }
+                else
+                {
+                    _appDataStore.PinFileToGroup(targetGroupId, tab.FilePath);
+                    lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
+                }
+
+                ctrl_doc_center.Refresh();
+                RenderTabStrip();
+            };
+
+            row.Children.Add(pinBtn);
+        }
+
+        var closeBtn = new Button
+        {
+            Content = "×",
+            Background = System.Windows.Media.Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(2, 0, 0, 0),
+            FontWeight = FontWeights.Bold,
+            Cursor = System.Windows.Input.Cursors.Hand,
+            ToolTip = "Close tab"
+        };
+        closeBtn.SetResourceReference(Control.ForegroundProperty, "TextSecondaryBrush");
+        closeBtn.Click += async (_, _) => await CloseTabAsync(tab);
+
+        row.Children.Add(closeBtn);
+        pill.Child = row;
+        return pill;
     }
 
     private void OnHomeClick(object sender, RoutedEventArgs e) => ShowHome();
@@ -1488,6 +1626,10 @@ public partial class MainWindow : Window
                 viewer.ClickToCopyEnabled = enabled;
             }
         }
+        if (_inlineAutoCompareControl is not null)
+        {
+            _inlineAutoCompareControl.ClickToCopyEnabled = enabled;
+        }
 
         lbl_status_message.Text = enabled
             ? "Click to Copy ON: click any cell/row, image, or section to copy"
@@ -1544,6 +1686,7 @@ public partial class MainWindow : Window
                 viewer.RefreshTheme();
             }
         }
+        _inlineAutoCompareControl?.RefreshTheme();
         ctrl_doc_center.Refresh();
     }
 
@@ -1561,6 +1704,378 @@ public partial class MainWindow : Window
             {
                 await OpenFileAsync(file);
             }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Dual Section View & Auto Compare
+    // -------------------------------------------------------------------------
+
+    private void OnDualSectionToggleClick(object sender, RoutedEventArgs e)
+    {
+        bool enable = btn_dual_section.IsChecked == true;
+        btn_dual_section.Content = enable ? "Dual View: ON" : "Dual View: OFF";
+        btn_section_orientation.Visibility = enable ? Visibility.Visible : Visibility.Collapsed;
+
+        if (enable)
+        {
+            _sections.EnableDualMode();
+            ApplyDualSectionOrientation(_sections.Orientation);
+
+            grid_tab_content.Children.Clear();
+            grid_tab_content.Visibility = Visibility.Collapsed;
+
+            if (!_showingHome || _tabs.Count > 0)
+            {
+                _showingHome = false;
+                ctrl_doc_center.Visibility = Visibility.Collapsed;
+                grid_dual_container.Visibility = Visibility.Visible;
+            }
+
+            SyncDualSectionContentHosts();
+            UpdateSectionFocusBorders();
+            RenderTabStrip();
+
+            var focusedActive = _sections.GetActiveTab(_sections.FocusedSection);
+            if (focusedActive is not null)
+            {
+                _activeTab = focusedActive;
+                UpdateHeaderForFocusedTab(focusedActive);
+            }
+
+            _ = EvaluateAutoCompareAsync();
+            lbl_status_message.Text = $"Dual Section View ON ({_sections.Orientation})";
+        }
+        else
+        {
+            HideAutoCompareInlineDiff();
+            border_auto_compare_bar.Visibility = Visibility.Collapsed;
+            _currentAutoCompareMatch = null;
+            _autoCompareVersion++;
+
+            ClearDualSectionContentHosts();
+            _sections.DisableDualMode();
+
+            grid_dual_container.Visibility = Visibility.Collapsed;
+
+            if (!_showingHome && _sections.PrimaryActiveTab is { } primaryActive)
+            {
+                ActivateTab(primaryActive);
+            }
+            else
+            {
+                RenderTabStrip();
+            }
+
+            lbl_status_message.Text = "Dual Section View OFF";
+        }
+    }
+
+    private void OnSectionOrientationToggleClick(object sender, RoutedEventArgs e)
+    {
+        var orientation = _sections.ToggleOrientation();
+        ApplyDualSectionOrientation(orientation);
+        lbl_status_message.Text = orientation == SectionOrientation.Horizontal
+            ? "Dual Section layout: Horizontal (Left | Right)"
+            : "Dual Section layout: Vertical (Top / Bottom)";
+    }
+
+    private void ApplyDualSectionOrientation(SectionOrientation orientation)
+    {
+        if (orientation == SectionOrientation.Horizontal)
+        {
+            btn_section_orientation.Content = "◫ Horizontal";
+
+            col_dual_primary.Width = new GridLength(1, GridUnitType.Star);
+            col_dual_splitter.Width = new GridLength(5);
+            col_dual_secondary.Width = new GridLength(1, GridUnitType.Star);
+
+            row_dual_primary.Height = new GridLength(1, GridUnitType.Star);
+            row_dual_splitter.Height = new GridLength(0);
+            row_dual_secondary.Height = new GridLength(0);
+
+            Grid.SetRow(border_section_primary, 0);
+            Grid.SetColumn(border_section_primary, 0);
+
+            Grid.SetRow(splitter_dual_sections, 0);
+            Grid.SetColumn(splitter_dual_sections, 1);
+            splitter_dual_sections.Width = 5;
+            splitter_dual_sections.Height = double.NaN;
+            splitter_dual_sections.ResizeDirection = GridResizeDirection.Columns;
+            splitter_dual_sections.Cursor = Cursors.SizeWE;
+
+            Grid.SetRow(border_section_secondary, 0);
+            Grid.SetColumn(border_section_secondary, 2);
+        }
+        else
+        {
+            btn_section_orientation.Content = "⬒ Vertical";
+
+            col_dual_primary.Width = new GridLength(1, GridUnitType.Star);
+            col_dual_splitter.Width = new GridLength(0);
+            col_dual_secondary.Width = new GridLength(0);
+
+            row_dual_primary.Height = new GridLength(1, GridUnitType.Star);
+            row_dual_splitter.Height = new GridLength(5);
+            row_dual_secondary.Height = new GridLength(1, GridUnitType.Star);
+
+            Grid.SetRow(border_section_primary, 0);
+            Grid.SetColumn(border_section_primary, 0);
+
+            Grid.SetRow(splitter_dual_sections, 1);
+            Grid.SetColumn(splitter_dual_sections, 0);
+            splitter_dual_sections.Width = double.NaN;
+            splitter_dual_sections.Height = 5;
+            splitter_dual_sections.ResizeDirection = GridResizeDirection.Rows;
+            splitter_dual_sections.Cursor = Cursors.SizeNS;
+
+            Grid.SetRow(border_section_secondary, 2);
+            Grid.SetColumn(border_section_secondary, 0);
+        }
+    }
+
+    private void ClearDualSectionContentHosts()
+    {
+        grid_section1_content.Children.Clear();
+        grid_section2_content.Children.Clear();
+    }
+
+    private void SyncDualSectionContentHosts()
+    {
+        ClearDualSectionContentHosts();
+
+        if (_sections.PrimaryActiveTab is { } primaryTab)
+        {
+            grid_section1_content.Children.Add(primaryTab.ViewerControl);
+            panel_section1_empty.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            panel_section1_empty.Visibility = Visibility.Visible;
+        }
+
+        if (_sections.SecondaryActiveTab is { } secondaryTab)
+        {
+            grid_section2_content.Children.Add(secondaryTab.ViewerControl);
+            panel_section2_empty.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            panel_section2_empty.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void SetFocusedSection(SectionId section)
+    {
+        if (!_sections.IsDualMode) return;
+        _sections.FocusedSection = section;
+        UpdateSectionFocusBorders();
+
+        var tab = _sections.GetActiveTab(section);
+        if (tab is not null && _activeTab != tab)
+        {
+            _activeTab = tab;
+            UpdateHeaderForFocusedTab(tab);
+        }
+    }
+
+    private void UpdateSectionFocusBorders()
+    {
+        bool primaryFocused = _sections.FocusedSection == SectionId.Primary;
+        border_section_primary.SetResourceReference(
+            Border.BorderBrushProperty,
+            primaryFocused ? "AccentBrush" : "BorderSubtleBrush");
+        border_section_secondary.SetResourceReference(
+            Border.BorderBrushProperty,
+            primaryFocused ? "BorderSubtleBrush" : "AccentBrush");
+    }
+
+    private void MoveTabToSection(DocumentTab tab, SectionId targetSection)
+    {
+        if (!_sections.MoveTab(tab, targetSection)) return;
+
+        _activeTab = tab;
+        SyncDualSectionContentHosts();
+        UpdateSectionFocusBorders();
+        UpdateHeaderForFocusedTab(tab);
+        RenderTabStrip();
+        _ = EvaluateAutoCompareAsync();
+    }
+
+    private void OnPrimarySectionMouseDown(object sender, MouseButtonEventArgs e) =>
+        SetFocusedSection(SectionId.Primary);
+
+    private void OnSecondarySectionMouseDown(object sender, MouseButtonEventArgs e) =>
+        SetFocusedSection(SectionId.Secondary);
+
+    private void OnSectionDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnPrimarySectionDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+        {
+            e.Handled = true;
+            foreach (string file in files)
+            {
+                await OpenFileAsync(file, activateTab: true, targetSection: SectionId.Primary);
+            }
+        }
+    }
+
+    private async void OnSecondarySectionDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+        {
+            e.Handled = true;
+            foreach (string file in files)
+            {
+                await OpenFileAsync(file, activateTab: true, targetSection: SectionId.Secondary);
+            }
+        }
+    }
+
+    private async Task EvaluateAutoCompareAsync()
+    {
+        int version = ++_autoCompareVersion;
+
+        if (!_sections.IsDualMode || _showingHome)
+        {
+            HideAutoCompareBar();
+            return;
+        }
+
+        var primary = _sections.PrimaryActiveTab;
+        var secondary = _sections.SecondaryActiveTab;
+        var match = DualSectionAutoCompareService.EvaluateActiveTabMatch(
+            primary?.FilePath,
+            primary?.IsCompare ?? true,
+            secondary?.FilePath,
+            secondary?.IsCompare ?? true);
+
+        if (match is null)
+        {
+            HideAutoCompareBar();
+            return;
+        }
+
+        _currentAutoCompareMatch = match.Value;
+        border_auto_compare_bar.Visibility = Visibility.Visible;
+
+        if (match.Value.IsSameFullPath)
+        {
+            lbl_auto_compare_summary.Text = $"{match.Value.FileName} — Same file open in both sections (identical)";
+            if (btn_auto_compare_inline.IsChecked == true)
+            {
+                await RefreshInlineAutoCompareControlAsync(match.Value);
+            }
+            return;
+        }
+
+        lbl_auto_compare_summary.Text = $"{match.Value.FileName} — Comparing active tabs...";
+
+        try
+        {
+            FileKind leftKind = _fileTypeDetector.Detect(match.Value.LeftPath);
+            FileKind rightKind = _fileTypeDetector.Detect(match.Value.RightPath);
+            bool bothBinaryLike = IsBinaryCompareKind(leftKind) || IsBinaryCompareKind(rightKind);
+
+            string summary;
+            if (bothBinaryLike)
+            {
+                var meta = await _fileCompareService.CompareBinaryMetadataAsync(match.Value.LeftPath, match.Value.RightPath);
+                summary = DualSectionAutoCompareService.FormatBinaryDiffSummary(match.Value, meta);
+            }
+            else
+            {
+                var diff = await _fileCompareService.CompareTextFilesAsync(match.Value.LeftPath, match.Value.RightPath);
+                summary = DualSectionAutoCompareService.FormatTextDiffSummary(match.Value, diff);
+            }
+
+            if (version != _autoCompareVersion) return;
+
+            lbl_auto_compare_summary.Text = summary;
+            if (btn_auto_compare_inline.IsChecked == true)
+            {
+                await RefreshInlineAutoCompareControlAsync(match.Value);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (version != _autoCompareVersion) return;
+            lbl_auto_compare_summary.Text = $"{match.Value.FileName} — Compare failed: {ex.Message}";
+        }
+    }
+
+    private static bool IsBinaryCompareKind(FileKind kind) =>
+        kind is FileKind.Image or FileKind.Pdf or FileKind.Docx or FileKind.Xlsx or FileKind.Sqlite;
+
+    private void HideAutoCompareBar()
+    {
+        _currentAutoCompareMatch = null;
+        border_auto_compare_bar.Visibility = Visibility.Collapsed;
+        HideAutoCompareInlineDiff();
+    }
+
+    private void HideAutoCompareInlineDiff()
+    {
+        btn_auto_compare_inline.IsChecked = false;
+        btn_auto_compare_inline.Content = "Show Inline Diff";
+        grid_auto_compare_inline_host.Visibility = Visibility.Collapsed;
+        grid_dual_split.Visibility = Visibility.Visible;
+    }
+
+    private async void OnAutoCompareInlineToggleClick(object sender, RoutedEventArgs e)
+    {
+        bool show = btn_auto_compare_inline.IsChecked == true && _currentAutoCompareMatch is not null;
+        btn_auto_compare_inline.IsChecked = show;
+        btn_auto_compare_inline.Content = show ? "Hide Inline Diff" : "Show Inline Diff";
+
+        if (!show)
+        {
+            grid_auto_compare_inline_host.Visibility = Visibility.Collapsed;
+            grid_dual_split.Visibility = Visibility.Visible;
+            return;
+        }
+
+        await RefreshInlineAutoCompareControlAsync(_currentAutoCompareMatch!.Value);
+        grid_dual_split.Visibility = Visibility.Collapsed;
+        grid_auto_compare_inline_host.Visibility = Visibility.Visible;
+    }
+
+    private async Task RefreshInlineAutoCompareControlAsync(SectionCompareMatch match)
+    {
+        var available = _tabs
+            .Where(t => !t.IsCompare && !string.IsNullOrWhiteSpace(t.FilePath))
+            .Select(t => t.FilePath)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (_inlineAutoCompareControl is null)
+        {
+            _inlineAutoCompareControl = new FileCompareControl
+            {
+                ClickToCopyEnabled = btn_click_to_copy.IsChecked == true
+            };
+            _inlineAutoCompareControl.Initialize(_fileCompareService, _fileTypeDetector, _clipboardService, available, match.LeftPath, match.RightPath);
+            grid_auto_compare_inline_host.Children.Clear();
+            grid_auto_compare_inline_host.Children.Add(_inlineAutoCompareControl);
+        }
+        else
+        {
+            _inlineAutoCompareControl.UpdateAvailableFiles(available);
+            await _inlineAutoCompareControl.SetFilesAsync(match.LeftPath, match.RightPath);
+        }
+    }
+
+    private void OnAutoCompareOpenTabClick(object sender, RoutedEventArgs e)
+    {
+        if (_currentAutoCompareMatch is { } match)
+        {
+            OpenCompareTab(match.LeftPath, match.RightPath);
         }
     }
 }

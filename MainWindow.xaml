@@ -30,6 +30,21 @@
                     <Button x:Name="btn_home" Content="Document Center" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnHomeClick" ToolTip="Show Document Center (Home)"/>
                     <Button x:Name="btn_open_file" Content="Open File..." Style="{StaticResource sc_btn_primary}" Tag="sc_btn_primary" Click="OnOpenFileClick" Margin="6,0,0,0"/>
                     <Button x:Name="btn_compare_files" Content="Compare..." Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnCompareFilesClick" ToolTip="Compare two files (Ctrl+D)" Margin="6,0,0,0"/>
+                    <ToggleButton x:Name="btn_dual_section"
+                                  Content="Dual View: OFF"
+                                  Style="{StaticResource sc_toggle_btn}"
+                                  Tag="sc_toggle_btn"
+                                  Margin="6,0,0,0"
+                                  ToolTip="Toggle Dual Section View (split panes with independent tabs)"
+                                  Click="OnDualSectionToggleClick"/>
+                    <Button x:Name="btn_section_orientation"
+                            Content="◫ Horizontal"
+                            Style="{StaticResource sc_btn}"
+                            Tag="sc_btn"
+                            Margin="6,0,0,0"
+                            Visibility="Collapsed"
+                            ToolTip="Toggle Dual Section layout between Horizontal (Left | Right) and Vertical (Top / Bottom)"
+                            Click="OnSectionOrientationToggleClick"/>
 
                     <Border x:Name="sep_workspace_picker" Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="10,0" VerticalAlignment="Center"/>
                     <controls:WorkspacePickerControl x:Name="ctrl_workspace_picker"/>
@@ -110,6 +125,218 @@
         <Grid x:Name="grid_viewer_host" Grid.Row="2">
             <controls:DocumentCenterControl x:Name="ctrl_doc_center"/>
             <Grid x:Name="grid_tab_content" Visibility="Collapsed"/>
+
+            <!-- Dual Section View Container -->
+            <Grid x:Name="grid_dual_container" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Auto-Compare Banner (shown when active tabs in both sections share the same filename) -->
+                <Border x:Name="border_auto_compare_bar"
+                        Grid.Row="0"
+                        Tag="sc_auto_compare_bar"
+                        Background="{DynamicResource BgSecondaryBrush}"
+                        BorderBrush="{DynamicResource AccentBrush}"
+                        BorderThickness="0,0,0,1.5"
+                        Padding="10,5"
+                        Visibility="Collapsed">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ToggleButton x:Name="btn_auto_compare_inline"
+                                          Content="Show Inline Diff"
+                                          Style="{StaticResource sc_toggle_btn}"
+                                          Tag="sc_toggle_btn"
+                                          Padding="8,3"
+                                          FontSize="11.5"
+                                          Margin="0,0,6,0"
+                                          ToolTip="Toggle inline side-by-side diff for the matched active documents"
+                                          Click="OnAutoCompareInlineToggleClick"/>
+                            <Button x:Name="btn_auto_compare_open_tab"
+                                    Content="Open Diff Tab"
+                                    Style="{StaticResource sc_btn_primary}"
+                                    Tag="sc_btn_primary"
+                                    Padding="8,3"
+                                    FontSize="11.5"
+                                    ToolTip="Open full comparison in a new Compare tab"
+                                    Click="OnAutoCompareOpenTabClick"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="badge_auto_compare" Style="{StaticResource sc_badge}" Tag="sc_badge" Margin="0,0,8,0">
+                                <TextBlock Text="AUTO COMPARE" Foreground="{DynamicResource AccentHoverBrush}" FontWeight="SemiBold" FontSize="10"/>
+                            </Border>
+                            <TextBlock x:Name="lbl_auto_compare_summary"
+                                       Text=""
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       FontSize="12"
+                                       FontWeight="Medium"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- Dual Split Workspace + Optional Inline Diff Overlay -->
+                <Grid x:Name="grid_dual_workspace" Grid.Row="1">
+                    <Grid x:Name="grid_dual_split">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="col_dual_primary" Width="*"/>
+                            <ColumnDefinition x:Name="col_dual_splitter" Width="5"/>
+                            <ColumnDefinition x:Name="col_dual_secondary" Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition x:Name="row_dual_primary" Height="*"/>
+                            <RowDefinition x:Name="row_dual_splitter" Height="0"/>
+                            <RowDefinition x:Name="row_dual_secondary" Height="0"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Section 1 (Primary) -->
+                        <Border x:Name="border_section_primary"
+                                Grid.Row="0"
+                                Grid.Column="0"
+                                Tag="sc_dual_section"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                BorderThickness="1.5"
+                                Background="{DynamicResource BgPrimaryBrush}"
+                                AllowDrop="True"
+                                DragOver="OnSectionDragOver"
+                                Drop="OnPrimarySectionDrop"
+                                PreviewMouseDown="OnPrimarySectionMouseDown">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <Border x:Name="border_section1_tab_strip"
+                                        Grid.Row="0"
+                                        Tag="sc_section_tab_strip"
+                                        Background="{DynamicResource BgSecondaryBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="0,0,0,1"
+                                        Padding="6,3">
+                                    <DockPanel>
+                                        <Button x:Name="btn_section1_home"
+                                                DockPanel.Dock="Left"
+                                                Content="Home"
+                                                Style="{StaticResource sc_btn}"
+                                                Tag="sc_btn"
+                                                Padding="8,3"
+                                                FontSize="11"
+                                                Margin="0,0,6,0"
+                                                Click="OnHomeClick"/>
+                                        <Border DockPanel.Dock="Left"
+                                                Style="{StaticResource sc_badge}"
+                                                Tag="sc_badge"
+                                                Padding="6,2"
+                                                Margin="0,0,6,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="lbl_section1_title" Text="Section 1" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </Border>
+                                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                            <StackPanel x:Name="sp_section1_tabs" Orientation="Horizontal"/>
+                                        </ScrollViewer>
+                                    </DockPanel>
+                                </Border>
+                                <Grid Grid.Row="1">
+                                    <Grid x:Name="grid_section1_content"/>
+                                    <Border x:Name="panel_section1_empty" Visibility="Collapsed" Padding="24">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="Section 1" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Open a file, drag &amp; drop here, or move a tab from Section 2." FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="320" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Resizable Splitter -->
+                        <GridSplitter x:Name="splitter_dual_sections"
+                                      Grid.Row="0"
+                                      Grid.Column="1"
+                                      Tag="sc_section_splitter"
+                                      Width="5"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch"
+                                      ResizeBehavior="PreviousAndNext"
+                                      ResizeDirection="Columns"
+                                      Background="{DynamicResource BorderSubtleBrush}"
+                                      Cursor="SizeWE"/>
+
+                        <!-- Section 2 (Secondary) -->
+                        <Border x:Name="border_section_secondary"
+                                Grid.Row="0"
+                                Grid.Column="2"
+                                Tag="sc_dual_section"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1.5"
+                                Background="{DynamicResource BgPrimaryBrush}"
+                                AllowDrop="True"
+                                DragOver="OnSectionDragOver"
+                                Drop="OnSecondarySectionDrop"
+                                PreviewMouseDown="OnSecondarySectionMouseDown">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+                                <Border x:Name="border_section2_tab_strip"
+                                        Grid.Row="0"
+                                        Tag="sc_section_tab_strip"
+                                        Background="{DynamicResource BgSecondaryBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="0,0,0,1"
+                                        Padding="6,3">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                            <Button x:Name="btn_section2_pin_all"
+                                                    Content="Pin All"
+                                                    Style="{StaticResource sc_btn}"
+                                                    Tag="sc_btn"
+                                                    Padding="8,3"
+                                                    FontSize="11"
+                                                    ToolTip="Pin all open documents to the selected Document Center group"
+                                                    Click="OnPinAllTabsClick"/>
+                                            <Button x:Name="btn_section2_close_all"
+                                                    Content="Close All"
+                                                    Style="{StaticResource sc_btn}"
+                                                    Tag="sc_btn"
+                                                    Padding="8,3"
+                                                    FontSize="11"
+                                                    Margin="4,0,0,0"
+                                                    ToolTip="Close all open documents (Ctrl+Shift+W)"
+                                                    Click="OnCloseAllTabsClick"/>
+                                        </StackPanel>
+                                        <Border DockPanel.Dock="Left"
+                                                Style="{StaticResource sc_badge}"
+                                                Tag="sc_badge"
+                                                Padding="6,2"
+                                                Margin="0,0,6,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock x:Name="lbl_section2_title" Text="Section 2" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </Border>
+                                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                            <StackPanel x:Name="sp_section2_tabs" Orientation="Horizontal"/>
+                                        </ScrollViewer>
+                                    </DockPanel>
+                                </Border>
+                                <Grid Grid.Row="1">
+                                    <Grid x:Name="grid_section2_content"/>
+                                    <Border x:Name="panel_section2_empty" Visibility="Collapsed" Padding="24">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="Section 2" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Open a file, drag &amp; drop here, or right-click any tab → Move to Section 2." FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="320" Margin="0,6,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- Inline Auto-Compare Diff View -->
+                    <Grid x:Name="grid_auto_compare_inline_host" Visibility="Collapsed" Background="{DynamicResource BgPrimaryBrush}"/>
+                </Grid>
+            </Grid>
 
             <!-- Non-blocking Toast Notification Popup -->
             <Border x:Name="toast_notification"
