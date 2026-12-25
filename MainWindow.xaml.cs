@@ -1220,36 +1220,31 @@ public partial class MainWindow : Window
                 : null;
             bool isPinned = activeGroup?.FilePaths.Any(p => string.Equals(p, tab.FilePath, StringComparison.OrdinalIgnoreCase)) == true;
 
-            var pinBtn = new Button
+            if (!isPinned)
             {
-                Content = isPinned ? "Unpin" : "Pin",
-                Style = (Style)FindResource("sc_btn"),
-                Padding = new Thickness(5, 1, 5, 1),
-                FontSize = 10,
-                Margin = new Thickness(4, 0, 0, 0),
-                ToolTip = isPinned ? "Unpin from active Document Center group" : "Pin to active Document Center group"
-            };
-            pinBtn.Click += (_, _) =>
-            {
-                string? targetGroupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
-                if (targetGroupId is null) return;
+                var pinBtn = new Button
+                {
+                    Content = "Pin",
+                    Style = (Style)FindResource("sc_btn"),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    FontSize = 10,
+                    Margin = new Thickness(4, 0, 0, 0),
+                    ToolTip = "Pin to active Document Center group"
+                };
+                pinBtn.Click += (_, _) =>
+                {
+                    string? targetGroupId = ctrl_doc_center.ActiveGroupId ?? _appDataStore.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+                    if (targetGroupId is null) return;
 
-                if (isPinned)
-                {
-                    _appDataStore.UnpinFileFromGroup(targetGroupId, tab.FilePath);
-                    lbl_status_message.Text = $"Unpinned {Path.GetFileName(tab.FilePath)}";
-                }
-                else
-                {
                     _appDataStore.PinFileToGroup(targetGroupId, tab.FilePath);
                     lbl_status_message.Text = $"Pinned {Path.GetFileName(tab.FilePath)}";
-                }
 
-                ctrl_doc_center.Refresh();
-                RenderTabStrip();
-            };
+                    ctrl_doc_center.Refresh();
+                    RenderTabStrip();
+                };
 
-            row.Children.Add(pinBtn);
+                row.Children.Add(pinBtn);
+            }
         }
 
         var closeBtn = new Button
