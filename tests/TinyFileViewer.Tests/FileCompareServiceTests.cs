@@ -69,6 +69,54 @@ public class FileCompareServiceTests : IDisposable
     }
 
     [Fact]
+    public void ComputeTextDiff_StartOffsetOnly_IgnoresPrefixBeforeStartOffset()
+    {
+        string[] left = ["2026-01-01 INFO  Hello world", "2026-01-01 WARN  Retry"];
+        string[] right = ["2026-12-31 INFO  Hello world", "2026-12-31 WARN  Retry"];
+
+        TextDiffResult fullDiff = _service.ComputeTextDiff(left, right);
+        Assert.False(fullDiff.AreIdentical);
+
+        TextDiffResult offsetDiff = _service.ComputeTextDiff(left, right, new FileCompareOptions(StartOffset: 11));
+        Assert.True(offsetDiff.AreIdentical);
+        Assert.Equal(2, offsetDiff.UnchangedCount);
+        Assert.Equal(left[0], offsetDiff.Rows[0].LeftText);
+        Assert.Equal(right[0], offsetDiff.Rows[0].RightText);
+    }
+
+    [Fact]
+    public void ComputeTextDiff_EndOffsetOnly_IgnoresSuffixFromEndOffset()
+    {
+        string[] left = ["ABCD-1111", "WXYZ-2222"];
+        string[] right = ["ABCD-9999", "WXYZ-0000"];
+
+        TextDiffResult offsetDiff = _service.ComputeTextDiff(left, right, new FileCompareOptions(EndOffset: 4));
+        Assert.True(offsetDiff.AreIdentical);
+        Assert.Equal(2, offsetDiff.UnchangedCount);
+    }
+
+    [Fact]
+    public void ComputeTextDiff_StartAndEndOffset_ComparesOnlySliceAndHandlesOutOfRange()
+    {
+        string[] left = ["00:01 [OK] payload-a", "short"];
+        string[] right = ["99:59 [OK] payload-b", "x"];
+
+        TextDiffResult sliceDiff = _service.ComputeTextDiff(
+            left,
+            right,
+            new FileCompareOptions(StartOffset: 6, EndOffset: 10));
+
+        Assert.True(sliceDiff.AreIdentical);
+        Assert.Equal(2, sliceDiff.UnchangedCount);
+
+        TextDiffResult invertedRange = _service.ComputeTextDiff(
+            left,
+            right,
+            new FileCompareOptions(StartOffset: 10, EndOffset: 5));
+        Assert.True(invertedRange.AreIdentical);
+    }
+
+    [Fact]
     public async Task CompareTextFilesAsync_ComparesFilesFromDisk()
     {
         string leftPath = Path.Combine(_tempDir, "left.txt");

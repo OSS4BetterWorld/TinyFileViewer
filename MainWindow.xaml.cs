@@ -1091,7 +1091,7 @@ public partial class MainWindow : Window
             Padding = new Thickness(8, 3, 4, 3),
             ToolTip = tab.IsCompare ? (tab.DisplayTitle ?? "Compare Files") : tab.FilePath
         };
-        HighlightBrushHelper.ApplyRowHighlightBorder(pill, highlightColor, isActive);
+        HighlightBrushHelper.ApplyTabHighlightBorder(pill, highlightColor, isActive);
 
         if (!tab.IsCompare)
         {

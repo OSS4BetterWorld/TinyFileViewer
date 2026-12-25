@@ -89,10 +89,15 @@ public sealed class FileCompareService : IFileCompareService
 
     private static string[] NormalizeLines(IReadOnlyList<string> lines, FileCompareOptions options)
     {
+        bool hasRange = options.StartOffset.HasValue || options.EndOffset.HasValue;
         var result = new string[lines.Count];
         for (int i = 0; i < lines.Count; i++)
         {
             string line = lines[i];
+            if (hasRange)
+            {
+                line = SliceLine(line, options.StartOffset, options.EndOffset);
+            }
             if (options.IgnoreWhitespace)
             {
                 line = NormalizeWhitespace(line);
@@ -104,6 +109,21 @@ public sealed class FileCompareService : IFileCompareService
             result[i] = line;
         }
         return result;
+    }
+
+    private static string SliceLine(string line, int? startOffset, int? endOffset)
+    {
+        if (string.IsNullOrEmpty(line)) return string.Empty;
+
+        int start = startOffset.HasValue ? Math.Max(0, startOffset.Value) : 0;
+        int end = endOffset.HasValue ? Math.Min(line.Length, Math.Max(0, endOffset.Value)) : line.Length;
+
+        if (start >= line.Length || start >= end)
+        {
+            return string.Empty;
+        }
+
+        return line[start..end];
     }
 
     private static string NormalizeWhitespace(string line)

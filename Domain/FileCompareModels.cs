@@ -16,7 +16,9 @@ public enum DiffLineKind
 /// </summary>
 public sealed record FileCompareOptions(
     bool IgnoreWhitespace = false,
-    bool IgnoreCase = false);
+    bool IgnoreCase = false,
+    int? StartOffset = null,
+    int? EndOffset = null);
 
 /// <summary>
 /// A single aligned row in a side-by-side or unified diff result.

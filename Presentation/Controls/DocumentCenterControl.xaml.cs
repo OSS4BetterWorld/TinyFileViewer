@@ -592,6 +592,46 @@ public partial class DocumentCenterControl : UserControl
             menu.Items.Add(openSelectedItem);
         }
 
+        if (_appData is not null && _fileTypeDetector is not null)
+        {
+            var groups = _appData.GetActiveWorkspace().PinnedGroups;
+            var sameNameOther = CompareTargetSelector.SelectFromOtherGroups(
+                groups, groupId, filePath, CompareGroupMode.SameName, _fileTypeDetector);
+            var sameTypeOther = CompareTargetSelector.SelectFromOtherGroups(
+                groups, groupId, filePath, CompareGroupMode.SameType, _fileTypeDetector);
+
+            var openSameNameItem = new MenuItem
+            {
+                Header = $"Open all same name ({sameNameOther.Count})",
+                IsEnabled = sameNameOther.Count > 0,
+                ToolTip = sameNameOther.Count > 0
+                    ? $"Open {sameNameOther.Count} pinned document(s) in other groups named '{Path.GetFileName(filePath)}'"
+                    : $"No pinned documents named '{Path.GetFileName(filePath)}' in other groups"
+            };
+            openSameNameItem.Click += (_, _) =>
+            {
+                OpenMultipleFilesRequested?.Invoke(this, sameNameOther);
+                StatusChanged?.Invoke(this, $"Opened {sameNameOther.Count} document(s) with same name from other groups");
+            };
+            menu.Items.Add(openSameNameItem);
+
+            var targetKind = _fileTypeDetector.Detect(filePath);
+            var openSameTypeItem = new MenuItem
+            {
+                Header = $"Open all same type ({sameTypeOther.Count})",
+                IsEnabled = sameTypeOther.Count > 0,
+                ToolTip = sameTypeOther.Count > 0
+                    ? $"Open {sameTypeOther.Count} pinned {targetKind} document(s) in other groups"
+                    : $"No pinned {targetKind} documents in other groups"
+            };
+            openSameTypeItem.Click += (_, _) =>
+            {
+                OpenMultipleFilesRequested?.Invoke(this, sameTypeOther);
+                StatusChanged?.Invoke(this, $"Opened {sameTypeOther.Count} {targetKind} document(s) from other groups");
+            };
+            menu.Items.Add(openSameTypeItem);
+        }
+
         menu.Items.Add(new Separator());
 
         var moveTargets = (_pinnedSelection.IsSelected(filePath) && _pinnedSelection.Count > 1)

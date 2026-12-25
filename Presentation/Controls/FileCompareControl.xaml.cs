@@ -240,9 +240,26 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
 
         try
         {
+            if (!TryParseOffset(txt_compare_start_offset.Text, out int? startOffset))
+            {
+                StatusChanged?.Invoke(this, "Invalid start offset: enter a non-negative integer or leave blank.");
+                return;
+            }
+            if (!TryParseOffset(txt_compare_end_offset.Text, out int? endOffset))
+            {
+                StatusChanged?.Invoke(this, "Invalid end offset: enter a non-negative integer or leave blank.");
+                return;
+            }
+            if (startOffset.HasValue && endOffset.HasValue && endOffset.Value <= startOffset.Value)
+            {
+                StatusChanged?.Invoke(this, "Warning: end offset is less than or equal to start offset (comparing empty slice).");
+            }
+
             var options = new FileCompareOptions(
                 IgnoreWhitespace: chk_compare_ignore_ws.IsChecked == true,
-                IgnoreCase: chk_compare_ignore_case.IsChecked == true);
+                IgnoreCase: chk_compare_ignore_case.IsChecked == true,
+                StartOffset: startOffset,
+                EndOffset: endOffset);
 
             _lastTextDiff = await _compareService.CompareTextFilesAsync(leftPath, rightPath, options);
             _currentHunkCursor = -1;
@@ -633,6 +650,44 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
     }
 
     private async void OnOptionChanged(object sender, RoutedEventArgs e) => await RunComparisonAsync();
+
+    private static bool TryParseOffset(string? raw, out int? value)
+    {
+        string trimmed = raw?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            value = null;
+            return true;
+        }
+        if (int.TryParse(trimmed, out int parsed) && parsed >= 0)
+        {
+            value = parsed;
+            return true;
+        }
+        value = null;
+        return false;
+    }
+
+    private async void OnOffsetKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            await RunComparisonAsync();
+        }
+    }
+
+    private async void OnOffsetLostFocus(object sender, RoutedEventArgs e)
+    {
+        await RunComparisonAsync();
+    }
+
+    private async void OnClearOffsetsClick(object sender, RoutedEventArgs e)
+    {
+        txt_compare_start_offset.Text = string.Empty;
+        txt_compare_end_offset.Text = string.Empty;
+        await RunComparisonAsync();
+    }
 
     private void OnFilterOptionChanged(object sender, RoutedEventArgs e)
     {

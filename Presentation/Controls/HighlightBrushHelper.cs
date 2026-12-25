@@ -83,4 +83,30 @@ internal static class HighlightBrushHelper
             border.BorderThickness = new Thickness(1);
         }
     }
+
+    public static void ApplyTabHighlightBorder(Border border, Color? highlightColor, bool isActive = false)
+    {
+        if (highlightColor.HasValue)
+        {
+            Color c = highlightColor.Value;
+            if (isActive)
+            {
+                border.Background = new SolidColorBrush(Color.FromArgb(72, c.R, c.G, c.B));
+                border.BorderBrush = new SolidColorBrush(Color.FromArgb(255, c.R, c.G, c.B));
+                border.BorderThickness = new Thickness(1.5, 1.5, 1.5, 2.5);
+            }
+            else
+            {
+                border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
+                border.BorderBrush = new SolidColorBrush(Color.FromArgb(220, c.R, c.G, c.B));
+                border.BorderThickness = new Thickness(0, 0, 0, 2.5);
+            }
+        }
+        else
+        {
+            border.SetResourceReference(Border.BackgroundProperty, isActive ? "BgSelectedBrush" : "BgElevatedBrush");
+            border.SetResourceReference(Border.BorderBrushProperty, isActive ? "AccentBrush" : "BorderSubtleBrush");
+            border.BorderThickness = isActive ? new Thickness(1.5) : new Thickness(1);
+        }
+    }
 }

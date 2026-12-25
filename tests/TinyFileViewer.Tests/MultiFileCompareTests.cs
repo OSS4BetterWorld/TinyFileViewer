@@ -84,6 +84,44 @@ public class MultiFileCompareTests : IDisposable
     }
 
     [Fact]
+    public void SelectFromOtherGroups_SameNameAndSameType_ExcludesCurrentGroupAndDeduplicates()
+    {
+        var g1 = new PinnedDocumentGroup
+        {
+            Id = "g1",
+            Name = "Group 1",
+            FilePaths = [@"C:\g1\app.log", @"C:\g1\notes.md"]
+        };
+        var g2 = new PinnedDocumentGroup
+        {
+            Id = "g2",
+            Name = "Group 2",
+            FilePaths = [@"C:\g2\APP.log", @"C:\g2\other.txt", @"C:\g2\data.csv"]
+        };
+        var g3 = new PinnedDocumentGroup
+        {
+            Id = "g3",
+            Name = "Group 3",
+            FilePaths = [@"C:\g3\app.log", @"C:\g2\APP.log", @"C:\g3\readme.md"]
+        };
+
+        var sameName = CompareTargetSelector.SelectFromOtherGroups(
+            [g1, g2, g3], "g1", @"C:\g1\app.log", CompareGroupMode.SameName, _detector);
+        Assert.Equal(2, sameName.Count);
+        Assert.Contains(@"C:\g2\APP.log", sameName);
+        Assert.Contains(@"C:\g3\app.log", sameName);
+        Assert.DoesNotContain(@"C:\g1\app.log", sameName);
+
+        var sameType = CompareTargetSelector.SelectFromOtherGroups(
+            [g1, g2, g3], "g1", @"C:\g1\app.log", CompareGroupMode.SameType, _detector);
+        Assert.Equal(3, sameType.Count);
+        Assert.Contains(@"C:\g2\APP.log", sameType);
+        Assert.Contains(@"C:\g2\other.txt", sameType);
+        Assert.Contains(@"C:\g3\app.log", sameType);
+        Assert.DoesNotContain(@"C:\g1\app.log", sameType);
+    }
+
+    [Fact]
     public void ComputeAlignedTextDiff_IdenticalThreeFiles_ReportsNoDiffs()
     {
         var files = new[] { "a.txt", "b.txt", "c.txt" };

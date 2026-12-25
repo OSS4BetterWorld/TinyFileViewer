@@ -41,6 +41,23 @@ public static class CompareTargetSelector
         };
     }
 
+    public static IReadOnlyList<string> SelectFromOtherGroups(
+        IEnumerable<PinnedDocumentGroup> groups,
+        string currentGroupId,
+        string targetFilePath,
+        CompareGroupMode mode,
+        IFileTypeDetector fileTypeDetector)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        ArgumentNullException.ThrowIfNull(fileTypeDetector);
+
+        var otherGroupPaths = groups
+            .Where(g => !string.Equals(g.Id, currentGroupId, StringComparison.Ordinal))
+            .SelectMany(g => g.FilePaths);
+
+        return SelectFiles(otherGroupPaths, targetFilePath, mode, fileTypeDetector);
+    }
+
     public static string GetModeDisplayName(
         CompareGroupMode mode,
         string targetFilePath,
