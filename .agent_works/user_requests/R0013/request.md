@@ -1,14 +1,11 @@
-# Request R0013: Share Pinned Group Between Workspaces
+# R0013 - User Request
 
-## User Request
-"allow user to share pinned group from a workspace to other workspace"
+## Raw Request
+- Text editor /viewer / compare: add line WRAP mode
 
-## Intent & Scope
-- **Intent**: Enable users to share (copy/clone with independent ID, file paths, and per-file highlight colors) a pinned document group from one workspace to one or more other workspaces.
-- **Scope**:
-  - `Application/Interfaces/CoreInterfaces.cs` (`IAppDataStore`)
-  - `Infrastructure/Persistence/JsonAppDataStore.cs`
-  - `Presentation/Controls/DocumentCenterControl.xaml`
-  - `Presentation/Controls/DocumentCenterControl.xaml.cs`
-  - `tests/TinyFileViewer.Tests/AppDataStoreTests.cs`
-  - `testcases/TC_R0013_SharePinnedGroup/scenario.md`
+## Intent & Working Scope
+- Add line wrap toggle (`Wrap`) across:
+  1. **Text Viewer (`TextFileViewerControl` View Mode)**: Add `btn_text_wrap` toggle button, `LineTextWrapping` dependency property bound to `SyntaxHighlightedLineTextBlock`, and dynamic `HorizontalScrollBarVisibility` (`Disabled` when wrapped, `Auto` when unwrapped).
+  2. **Text Editor (`TextFileViewerControl` Edit Mode)**: Keep `btn_edit_wrap` synchronized with View Mode wrap state and disable horizontal scrollbar when wrapped.
+  3. **File Compare (`FileCompareControl`)**: Add `btn_compare_wrap` toggle button, `DiffTextWrapping` / `DiffTextTrimming` dependency properties bound to side-by-side (`LeftText`, `RightText`) and unified (`LineText`) diff templates.
+  4. **Keyboard Shortcut (`Alt+Z`)**: Toggle line wrap in active `TextFileViewerControl` or `FileCompareControl` from `MainWindow.OnWindowPreviewKeyDown`.

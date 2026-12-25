@@ -87,6 +87,7 @@
                 <TextBlock x:Name="lbl_text_zoom" Text="100%" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="6,0" MinWidth="40" TextAlignment="Center"/>
                 <Button x:Name="btn_text_zoom_in" Content="+" Width="28" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomInClick"/>
                 <Button x:Name="btn_text_zoom_reset" Content="100%" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnZoomResetClick"/>
+                <ToggleButton x:Name="btn_text_wrap" Content="Wrap" Style="{StaticResource sc_toggle_btn}" Tag="sc_toggle_btn" Margin="6,0,0,0" Checked="OnViewWrapChanged" Unchecked="OnViewWrapChanged" ToolTip="Toggle word wrap (Alt+Z)"/>
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
@@ -117,7 +118,7 @@
 
                 <Button x:Name="btn_edit_undo" Content="Undo" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditUndoClick" ToolTip="Undo (Ctrl+Z)"/>
                 <Button x:Name="btn_edit_redo" Content="Redo" Style="{StaticResource sc_btn}" Tag="sc_btn" Click="OnEditRedoClick" ToolTip="Redo (Ctrl+Y)"/>
-                <ToggleButton x:Name="btn_edit_wrap" Content="Wrap" Style="{StaticResource sc_toggle_btn}" Tag="sc_toggle_btn" Checked="OnEditWrapChanged" Unchecked="OnEditWrapChanged" ToolTip="Toggle word wrap"/>
+                <ToggleButton x:Name="btn_edit_wrap" Content="Wrap" Style="{StaticResource sc_toggle_btn}" Tag="sc_toggle_btn" Checked="OnEditWrapChanged" Unchecked="OnEditWrapChanged" ToolTip="Toggle word wrap (Alt+Z)"/>
 
                 <Border Width="1" Height="20" Background="{DynamicResource BorderSubtleBrush}" Margin="6,0"/>
 
@@ -207,7 +208,7 @@
                                                               HighlightContext="{Binding SyntaxContext, ElementName=ctrl_text_viewer}"
                                                               SearchContext="{Binding SearchContext, ElementName=ctrl_text_viewer}"
                                                               Foreground="{DynamicResource TextPrimaryBrush}"
-                                                              TextWrapping="NoWrap"/>
+                                                              TextWrapping="{Binding LineTextWrapping, ElementName=ctrl_text_viewer}"/>
                     </Grid>
                 </DataTemplate>
             </ListBox.ItemTemplate>

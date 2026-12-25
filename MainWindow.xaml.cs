@@ -1234,6 +1234,22 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (e.Key == Key.System && e.SystemKey == Key.Z && Keyboard.Modifiers == ModifierKeys.Alt)
+        {
+            if (_activeTab?.ViewerControl is TextFileViewerControl wrapTextViewer)
+            {
+                e.Handled = true;
+                wrapTextViewer.ToggleLineWrap();
+                return;
+            }
+            if (_activeTab?.ViewerControl is FileCompareControl wrapCompareViewer)
+            {
+                e.Handled = true;
+                wrapCompareViewer.ToggleLineWrap();
+                return;
+            }
+        }
+
         if (_activeTab?.ViewerControl is FileCompareControl compareViewer && e.Key == Key.F7)
         {
             e.Handled = true;

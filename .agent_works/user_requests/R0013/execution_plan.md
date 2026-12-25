@@ -1,19 +1,20 @@
-# Execution Plan - R0013
+# R0013 - Execution Plan
 
-## Overview
-Add support for sharing a `PinnedDocumentGroup` from a source workspace to one or more target workspaces, preserving group name, pinned file paths, and per-file highlight colors while assigning a fresh group ID in the target workspace so edits remain independent.
+1. **Text Viewer & Editor Line Wrap (`TextFileViewerControl.xaml(.cs)`)**
+   - Add `LineTextWrapping` `DependencyProperty` (`TextWrapping.NoWrap` default) on `TextFileViewerControl` and bind `SyntaxHighlightedLineTextBlock.TextWrapping` to it.
+   - Add `btn_text_wrap` (`ToggleButton`, `sc_toggle_btn`) in `tb_text_actions`.
+   - Implement `SetLineWrap(bool wrap)` / `ToggleLineWrap()` to update `LineTextWrapping`, `lst_text_virtual` `HorizontalScrollBarVisibility`, `txt_text_editor.TextWrapping`, `txt_text_editor.HorizontalScrollBarVisibility`, `border_edit_gutter.Visibility`, and keep `btn_text_wrap` and `btn_edit_wrap` synchronized.
 
-## Architecture & Design Decisions
-1. **Persistence (`IAppDataStore` & `JsonAppDataStore`)**:
-   - Add `PinnedDocumentGroup? SharePinnedGroup(string sourceWorkspaceId, string groupId, string targetWorkspaceId)`.
-   - Validate source workspace, source group, and target workspace exist, and `sourceWorkspaceId != targetWorkspaceId`.
-   - Clone `Name`, `FilePaths` (new list), and `FileHighlightColors` (new case-insensitive dictionary) into a new `PinnedDocumentGroup` with a new `Id`.
-   - Persist via `Save()`.
-2. **Presentation (`DocumentCenterControl`)**:
-   - Add `btn_dc_share_group` ("Share Group") in the Pinned Document Groups header bar, enabled when `Workspaces.Count > 1` and `_activeGroupId` is valid.
-   - Clicking `btn_dc_share_group` opens a themed `Popup` listing all other workspaces with checkboxes + "Share" / "Cancel" buttons (supporting sharing to one or multiple target workspaces at once).
-   - Add a `Share to Workspace` submenu on each group tab's `ContextMenu` listing other workspaces for one-click sharing.
-   - Emit clear status messages via `StatusChanged`.
-3. **Testing**:
-   - Add unit tests in `AppDataStoreTests.cs` covering sharing to another workspace, preserving paths & highlight colors, independence of source and target groups, persistence across reload, and guards (same workspace, missing workspace/group).
-   - Add test scenario in `testcases/TC_R0013_SharePinnedGroup/scenario.md`.
+2. **File Compare Line Wrap (`FileCompareControl.xaml(.cs)`)**
+   - Add `DiffTextWrapping` and `DiffTextTrimming` `DependencyProperty` properties on `FileCompareControl`.
+   - Add `btn_compare_wrap` (`ToggleButton`, `sc_toggle_btn`) in `tb_compare_options`.
+   - Bind `TextWrapping` and `TextTrimming` on side-by-side and unified diff line `TextBlock`s, and update `lst_compare_unified` `HorizontalScrollBarVisibility`.
+   - Expose `ToggleLineWrap()` on `FileCompareControl`.
+
+3. **Shortcut Integration (`MainWindow.xaml.cs`)**
+   - Handle `Alt+Z` (`e.Key == Key.System && e.SystemKey == Key.Z`) in `OnWindowPreviewKeyDown` to call `ToggleLineWrap()` on active `TextFileViewerControl` or `FileCompareControl`.
+
+4. **Tests, Testcase & Verification**
+   - Add unit/control tests for line wrap state toggling on `TextFileViewerControl` and `FileCompareControl`.
+   - Add `testcases/TC015/scenario.md`.
+   - Run `dotnet test` and commit all changes.

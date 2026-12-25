@@ -89,6 +89,14 @@
                                   Tag="sc_toggle_btn"
                                   ToolTip="Toggle between Side-by-Side and Unified diff view"
                                   Click="OnViewModeToggleClick"/>
+                    <ToggleButton x:Name="btn_compare_wrap"
+                                  Content="Wrap"
+                                  Style="{StaticResource sc_toggle_btn}"
+                                  Tag="sc_toggle_btn"
+                                  Margin="8,0,0,0"
+                                  ToolTip="Toggle word wrap (Alt+Z)"
+                                  Checked="OnCompareWrapChanged"
+                                  Unchecked="OnCompareWrapChanged"/>
                     <CheckBox x:Name="chk_compare_ignore_ws"
                               Content="Ignore Whitespace"
                               Tag="sc_checkbox"
@@ -243,7 +251,8 @@
                                                FontFamily="Consolas"
                                                FontSize="12.5"
                                                Foreground="{Binding LeftFg}"
-                                               TextTrimming="CharacterEllipsis"/>
+                                               TextWrapping="{Binding DiffTextWrapping, ElementName=ctrl_file_compare}"
+                                               TextTrimming="{Binding DiffTextTrimming, ElementName=ctrl_file_compare}"/>
                                 </Border>
 
                                 <Border Grid.Column="2" Background="{DynamicResource BorderSubtleBrush}"/>
@@ -260,7 +269,8 @@
                                                FontFamily="Consolas"
                                                FontSize="12.5"
                                                Foreground="{Binding RightFg}"
-                                               TextTrimming="CharacterEllipsis"/>
+                                               TextWrapping="{Binding DiffTextWrapping, ElementName=ctrl_file_compare}"
+                                               TextTrimming="{Binding DiffTextTrimming, ElementName=ctrl_file_compare}"/>
                                 </Border>
                             </Grid>
                         </DataTemplate>
@@ -302,7 +312,7 @@
                                 <TextBlock Grid.Column="0" Text="{Binding LeftLineText}" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" TextAlignment="Right" Margin="0,0,6,0"/>
                                 <TextBlock Grid.Column="1" Text="{Binding RightLineText}" FontFamily="Consolas" FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" TextAlignment="Right" Margin="0,0,6,0"/>
                                 <TextBlock Grid.Column="2" Text="{Binding Prefix}" FontFamily="Consolas" FontSize="12.5" FontWeight="Bold" Foreground="{Binding RowFg}" HorizontalAlignment="Center"/>
-                                <TextBlock Grid.Column="3" Text="{Binding LineText}" FontFamily="Consolas" FontSize="12.5" Foreground="{Binding RowFg}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Grid.Column="3" Text="{Binding LineText}" FontFamily="Consolas" FontSize="12.5" Foreground="{Binding RowFg}" TextWrapping="{Binding DiffTextWrapping, ElementName=ctrl_file_compare}" TextTrimming="{Binding DiffTextTrimming, ElementName=ctrl_file_compare}"/>
                             </Grid>
                         </Border>
                     </DataTemplate>

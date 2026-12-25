@@ -102,6 +102,20 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         set => SetValue(SearchContextProperty, value);
     }
 
+    public static readonly DependencyProperty LineTextWrappingProperty = DependencyProperty.Register(
+        nameof(LineTextWrapping),
+        typeof(TextWrapping),
+        typeof(TextFileViewerControl),
+        new PropertyMetadata(TextWrapping.NoWrap));
+
+    public TextWrapping LineTextWrapping
+    {
+        get => (TextWrapping)GetValue(LineTextWrappingProperty);
+        set => SetValue(LineTextWrappingProperty, value);
+    }
+
+    private bool _isUpdatingWrap;
+
     public bool ClickToCopyEnabled { get; set; }
     public bool IsEditMode => _isEditMode;
     public bool HasUnsavedChanges => _hasUnsavedChanges;
@@ -497,12 +511,48 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         if (txt_text_editor.CanRedo) txt_text_editor.Redo();
     }
 
+    public bool ToggleLineWrap()
+    {
+        bool next = LineTextWrapping != TextWrapping.Wrap;
+        SetLineWrap(next);
+        return next;
+    }
+
+    public void SetLineWrap(bool wrap)
+    {
+        _isUpdatingWrap = true;
+        try
+        {
+            LineTextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            ScrollViewer.SetHorizontalScrollBarVisibility(
+                lst_text_virtual,
+                wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+
+            txt_text_editor.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            txt_text_editor.HorizontalScrollBarVisibility = wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+            border_edit_gutter.Visibility = wrap ? Visibility.Collapsed : Visibility.Visible;
+
+            btn_text_wrap.IsChecked = wrap;
+            btn_edit_wrap.IsChecked = wrap;
+        }
+        finally
+        {
+            _isUpdatingWrap = false;
+        }
+
+        StatusChanged?.Invoke(this, wrap ? "Word Wrap: ON" : "Word Wrap: OFF");
+    }
+
+    private void OnViewWrapChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingWrap) return;
+        SetLineWrap(btn_text_wrap.IsChecked == true);
+    }
+
     private void OnEditWrapChanged(object sender, RoutedEventArgs e)
     {
-        bool wrap = btn_edit_wrap.IsChecked == true;
-        txt_text_editor.TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        border_edit_gutter.Visibility = wrap ? Visibility.Collapsed : Visibility.Visible;
-        StatusChanged?.Invoke(this, wrap ? "Word Wrap: ON" : "Word Wrap: OFF");
+        if (_isUpdatingWrap) return;
+        SetLineWrap(btn_edit_wrap.IsChecked == true);
     }
 
     private void OnEditFindKeyDown(object sender, KeyEventArgs e)

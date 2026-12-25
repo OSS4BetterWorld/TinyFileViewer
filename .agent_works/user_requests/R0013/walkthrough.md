@@ -1,14 +1,17 @@
-# Walkthrough - R0013: Share Pinned Group Between Workspaces
+# R0013 - Walkthrough
 
-## Changes Made
-1. **Persistence (`IAppDataStore` & `JsonAppDataStore`)**:
-   - Added `SharePinnedGroup(string sourceWorkspaceId, string groupId, string targetWorkspaceId)` to `IAppDataStore` and implemented it in `JsonAppDataStore`.
-   - Clones the source group's `Name`, `FilePaths`, and `FileHighlightColors` into a new `PinnedDocumentGroup` with a fresh `Id` in the target workspace, and persists state via `Save()`.
-   - Guards against missing IDs or sharing to the same workspace (`sourceWorkspaceId == targetWorkspaceId`).
-2. **UI (`DocumentCenterControl`)**:
-   - Added `btn_dc_share_group` ("Share") in the Pinned Document Groups header bar, enabled when more than one workspace exists.
-   - Clicking **Share** opens a themed popup allowing the user to select one or more target workspaces and share the active pinned group.
-   - Added a **Share to Workspace** submenu to each pinned group tab's context menu for one-click sharing to any other workspace.
-3. **Tests**:
-   - Added `SharePinnedGroup_CopiesFilesAndHighlightsIndependentlyToTargetWorkspace` and `SharePinnedGroup_SameWorkspaceOrMissingIds_ReturnsNull` in `tests/TinyFileViewer.Tests/AppDataStoreTests.cs`.
-   - Added test scenario `testcases/TC_R0013_SharePinnedGroup/scenario.md`.
+## Summary
+Added synchronized line wrap mode (`Wrap`) across Text Viewer, Text Editor, and File Compare:
+
+1. **Text Viewer & Editor (`Presentation/Controls/TextFileViewerControl.xaml(.cs)`)**:
+   - Added `btn_text_wrap` (`ToggleButton`, `sc_toggle_btn`) to the View Mode toolbar (`tb_text_actions`).
+   - Added `LineTextWrapping` `DependencyProperty` (`TextWrapping.NoWrap` default) bound to `SyntaxHighlightedLineTextBlock.TextWrapping` in `lst_text_virtual`.
+   - Implemented `SetLineWrap(bool wrap)` and `ToggleLineWrap()` to synchronize `btn_text_wrap`, `btn_edit_wrap`, `lst_text_virtual` `HorizontalScrollBarVisibility`, `txt_text_editor.TextWrapping`, `txt_text_editor.HorizontalScrollBarVisibility`, and `border_edit_gutter.Visibility`.
+
+2. **File Compare (`Presentation/Controls/FileCompareControl.xaml(.cs)`)**:
+   - Added `btn_compare_wrap` (`ToggleButton`, `sc_toggle_btn`) to `tb_compare_options`.
+   - Added `DiffTextWrapping` and `DiffTextTrimming` `DependencyProperty` properties bound to `LeftText` and `RightText` in `lst_compare_side_by_side` and `LineText` in `lst_compare_unified`.
+   - Implemented `SetLineWrap(bool wrap)` and `ToggleLineWrap()` to switch between `NoWrap + CharacterEllipsis` and `Wrap + None` (plus `lst_compare_unified` horizontal scrollbar visibility).
+
+3. **Keyboard Shortcut (`MainWindow.xaml.cs`)**:
+   - Wired `Alt+Z` in `OnWindowPreviewKeyDown` to call `ToggleLineWrap()` on the active `TextFileViewerControl` or `FileCompareControl`.

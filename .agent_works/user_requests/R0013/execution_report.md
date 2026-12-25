@@ -1,14 +1,6 @@
-# Execution Report - R0013
+# R0013 - Execution Report
 
-## Status: Completed
-
-## Summary
-Implemented sharing of pinned document groups from the active workspace to one or more other workspaces, including both a header **Share** button with multi-workspace selection popup and a **Share to Workspace** context menu submenu on each group tab.
-
-## Modified / Added Files
-- `Application/Interfaces/CoreInterfaces.cs`
-- `Infrastructure/Persistence/JsonAppDataStore.cs`
-- `Presentation/Controls/DocumentCenterControl.xaml`
-- `Presentation/Controls/DocumentCenterControl.xaml.cs`
-- `tests/TinyFileViewer.Tests/AppDataStoreTests.cs`
-- `testcases/TC_R0013_SharePinnedGroup/scenario.md`
+- **Status**: Completed
+- **Build & Test**: `dotnet test tests/TinyFileViewer.Tests/TinyFileViewer.Tests.csproj`
+  - **Result**: Passed! Failed: 0, Passed: 267, Skipped: 0, Total: 267 (Duration: 981 ms)
+- **Testcase**: `testcases/TC015/scenario.md`

@@ -51,6 +51,30 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
     private int _currentHunkCursor = -1;
     private readonly List<string> _availableFilePaths = [];
 
+    public static readonly DependencyProperty DiffTextWrappingProperty = DependencyProperty.Register(
+        nameof(DiffTextWrapping),
+        typeof(TextWrapping),
+        typeof(FileCompareControl),
+        new PropertyMetadata(TextWrapping.NoWrap));
+
+    public static readonly DependencyProperty DiffTextTrimmingProperty = DependencyProperty.Register(
+        nameof(DiffTextTrimming),
+        typeof(TextTrimming),
+        typeof(FileCompareControl),
+        new PropertyMetadata(TextTrimming.CharacterEllipsis));
+
+    public TextWrapping DiffTextWrapping
+    {
+        get => (TextWrapping)GetValue(DiffTextWrappingProperty);
+        set => SetValue(DiffTextWrappingProperty, value);
+    }
+
+    public TextTrimming DiffTextTrimming
+    {
+        get => (TextTrimming)GetValue(DiffTextTrimmingProperty);
+        set => SetValue(DiffTextTrimmingProperty, value);
+    }
+
     public bool ClickToCopyEnabled { get; set; }
     public event EventHandler<string>? StatusChanged;
 
@@ -569,6 +593,34 @@ public partial class FileCompareControl : UserControl, IDocumentViewerControl
     }
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e) => await RunComparisonAsync();
+
+    public bool ToggleLineWrap()
+    {
+        bool next = DiffTextWrapping != TextWrapping.Wrap;
+        SetLineWrap(next);
+        return next;
+    }
+
+    public void SetLineWrap(bool wrap)
+    {
+        DiffTextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        DiffTextTrimming = wrap ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        ScrollViewer.SetHorizontalScrollBarVisibility(
+            lst_compare_unified,
+            wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+
+        if (btn_compare_wrap.IsChecked != wrap)
+        {
+            btn_compare_wrap.IsChecked = wrap;
+        }
+
+        StatusChanged?.Invoke(this, wrap ? "Word Wrap: ON" : "Word Wrap: OFF");
+    }
+
+    private void OnCompareWrapChanged(object sender, RoutedEventArgs e)
+    {
+        SetLineWrap(btn_compare_wrap.IsChecked == true);
+    }
 
     private void OnViewModeToggleClick(object sender, RoutedEventArgs e)
     {
