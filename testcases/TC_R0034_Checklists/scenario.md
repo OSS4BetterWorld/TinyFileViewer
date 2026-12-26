@@ -21,7 +21,7 @@
 1. Close the dialog and select `Group A`.
    - Expected: The `Checklists` panel expands at the bottom of the Pinned Document Groups card showing tabs for `"QA Checks"` and `"Release"`.
 2. Check `"Lint"` in `Group A`.
-   - Expected: `"Lint"` becomes struck through and progress updates (e.g., `1/2 done`).
+   - Expected: `"Lint"` is highlighted in green (`ChecklistDoneBgBrush` / `ChecklistDoneBorderBrush` / `ChecklistDoneFgBrush`), becomes struck through, and progress updates (e.g., `1/2 done`).
 3. Switch to `Group B`.
    - Expected: `"Lint"` in `Group B` remains unchecked (`0/2 done`).
 

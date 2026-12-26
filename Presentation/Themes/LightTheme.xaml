@@ -53,6 +53,11 @@
     <SolidColorBrush x:Key="DiffRemovedFgBrush" Color="#B91C1C"/>
     <SolidColorBrush x:Key="DiffModifiedFgBrush" Color="#B45309"/>
 
+    <!-- Checklist Brushes (Light) -->
+    <SolidColorBrush x:Key="ChecklistDoneBgBrush" Color="#2822C55E"/>
+    <SolidColorBrush x:Key="ChecklistDoneBorderBrush" Color="#16A34A"/>
+    <SolidColorBrush x:Key="ChecklistDoneFgBrush" Color="#166534"/>
+
     <!-- Syntax Highlighting Brushes (Light) -->
     <SolidColorBrush x:Key="SyntaxKeywordBrush" Color="#AF00DB"/>
     <SolidColorBrush x:Key="SyntaxTypeBrush" Color="#267F99"/>

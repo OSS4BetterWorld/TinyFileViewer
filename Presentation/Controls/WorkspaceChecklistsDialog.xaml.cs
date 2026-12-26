@@ -182,10 +182,18 @@ public partial class WorkspaceChecklistsDialog : Window
             Padding = new Thickness(8, 6, 8, 6),
             Margin = new Thickness(0, 0, 0, 5),
             BorderThickness = new Thickness(1),
-            Tag = "sc_ws_cl_item_row"
+            Tag = item.DoneStatus ? "sc_ws_cl_item_row sc_checklist_item_done" : "sc_ws_cl_item_row"
         };
-        border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
-        border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+        if (item.DoneStatus)
+        {
+            border.SetResourceReference(Border.BackgroundProperty, "ChecklistDoneBgBrush");
+            border.SetResourceReference(Border.BorderBrushProperty, "ChecklistDoneBorderBrush");
+        }
+        else
+        {
+            border.SetResourceReference(Border.BackgroundProperty, "BgElevatedBrush");
+            border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+        }
 
         var dock = new DockPanel { LastChildFill = true };
 
@@ -233,6 +241,11 @@ public partial class WorkspaceChecklistsDialog : Window
             Tag = "sc_input",
             Padding = new Thickness(6, 3, 6, 3)
         };
+        if (item.DoneStatus)
+        {
+            txt.SetResourceReference(Control.ForegroundProperty, "ChecklistDoneFgBrush");
+            txt.SetResourceReference(Control.BorderBrushProperty, "ChecklistDoneBorderBrush");
+        }
         void CommitText()
         {
             string trimmed = txt.Text.Trim();

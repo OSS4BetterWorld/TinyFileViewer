@@ -172,9 +172,19 @@ public partial class GroupChecklistPanelControl : UserControl
             CornerRadius = new CornerRadius(4),
             Padding = new Thickness(6, 4, 6, 4),
             Margin = new Thickness(0, 0, 0, 3),
-            Tag = "sc_checklist_item"
+            BorderThickness = new Thickness(1),
+            Tag = item.DoneStatus ? "sc_checklist_item sc_checklist_item_done" : "sc_checklist_item"
         };
-        border.SetResourceReference(Border.BackgroundProperty, "BgSecondaryBrush");
+        if (item.DoneStatus)
+        {
+            border.SetResourceReference(Border.BackgroundProperty, "ChecklistDoneBgBrush");
+            border.SetResourceReference(Border.BorderBrushProperty, "ChecklistDoneBorderBrush");
+        }
+        else
+        {
+            border.SetResourceReference(Border.BackgroundProperty, "BgSecondaryBrush");
+            border.SetResourceReference(Border.BorderBrushProperty, "BorderSubtleBrush");
+        }
 
         var dock = new DockPanel { LastChildFill = true };
 
@@ -208,7 +218,7 @@ public partial class GroupChecklistPanelControl : UserControl
         if (item.DoneStatus)
         {
             textBlock.TextDecorations = TextDecorations.Strikethrough;
-            textBlock.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
+            textBlock.SetResourceReference(TextBlock.ForegroundProperty, "ChecklistDoneFgBrush");
         }
         else
         {
