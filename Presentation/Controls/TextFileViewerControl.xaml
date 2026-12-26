@@ -373,21 +373,44 @@
                              ToolTip="Filter fields or values"
                              TextChanged="OnSqlFilterTextChanged"/>
 
-                    <!-- Key-Value Pairs List -->
-                    <ScrollViewer x:Name="sv_sql_fields"
-                                  Grid.Row="2"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <TextBlock x:Name="lbl_sql_select_header"
-                                       Text="SELECT (0)"
-                                       Style="{StaticResource sc_section_header}"
-                                       Tag="sc_section_header"
-                                       Visibility="Collapsed"/>
-                            <ItemsControl x:Name="ic_sql_select_pairs" Tag="sc_sql_pairs_list">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Tag="sc_sql_pair_row"
+                    <!-- Virtualized Key-Value Pairs List -->
+                    <Grid Grid.Row="2">
+                        <ListBox x:Name="lst_sql_fields_virtual"
+                                 Style="{StaticResource sc_list_virtual}"
+                                 Tag="sc_sql_pairs_list"
+                                 Background="Transparent"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="ListBoxItem">
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="Margin" Value="0"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Background" Value="Transparent"/>
+                                    <Setter Property="Focusable" Value="False"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <!-- Section Header Row -->
+                                        <TextBlock x:Name="lbl_sql_group_header"
+                                                   Text="{Binding HeaderText}"
+                                                   Style="{StaticResource sc_section_header}"
+                                                   Tag="sc_section_header"
+                                                   Margin="0,8,0,4"
+                                                   Visibility="Collapsed"/>
+
+                                        <!-- Key-Value Pair Row -->
+                                        <Border x:Name="border_sql_pair_row"
+                                                Tag="sc_sql_pair_row"
                                                 Background="{DynamicResource BgElevatedBrush}"
                                                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                                                 BorderThickness="1"
@@ -409,7 +432,8 @@
                                                     <ColumnDefinition Width="Auto" MinWidth="90" MaxWidth="145"/>
                                                     <ColumnDefinition Width="*"/>
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0"
+                                                <TextBlock x:Name="lbl_sql_pair_key"
+                                                           Grid.Column="0"
                                                            Text="{Binding Key}"
                                                            Foreground="{DynamicResource SyntaxAttributeBrush}"
                                                            FontWeight="SemiBold"
@@ -425,121 +449,33 @@
                                                            TextWrapping="Wrap"/>
                                             </Grid>
                                         </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                    </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsHeader}" Value="True">
+                                            <Setter TargetName="lbl_sql_group_header" Property="Visibility" Value="Visible"/>
+                                            <Setter TargetName="border_sql_pair_row" Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Clause}" Value="Insert">
+                                            <Setter TargetName="lbl_sql_pair_key" Property="Foreground" Value="{DynamicResource SyntaxTypeBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Clause}" Value="Where">
+                                            <Setter TargetName="lbl_sql_pair_key" Property="Foreground" Value="{DynamicResource SyntaxFunctionBrush}"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
 
-                            <TextBlock x:Name="lbl_sql_insert_header"
-                                       Text="INSERT (0)"
-                                       Style="{StaticResource sc_section_header}"
-                                       Tag="sc_section_header"
-                                       Margin="0,10,0,4"
-                                       Visibility="Collapsed"/>
-                            <ItemsControl x:Name="ic_sql_insert_pairs" Tag="sc_sql_pairs_list">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Tag="sc_sql_pair_row"
-                                                Background="{DynamicResource BgElevatedBrush}"
-                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="4"
-                                                Padding="8,5"
-                                                Margin="0,0,0,4"
-                                                Cursor="Hand"
-                                                MouseLeftButtonUp="OnSqlPairRowClick"
-                                                ToolTip="Click to jump to line">
-                                            <Border.ContextMenu>
-                                                <ContextMenu>
-                                                    <MenuItem Header="Copy Key = Value" Click="OnSqlPairCopyClick"/>
-                                                    <MenuItem Header="Copy Value" Click="OnSqlPairCopyValueClick"/>
-                                                    <MenuItem Header="Go to Line" Click="OnSqlPairGoToLineClick"/>
-                                                </ContextMenu>
-                                            </Border.ContextMenu>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" MinWidth="90" MaxWidth="145"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0"
-                                                           Text="{Binding Key}"
-                                                           Foreground="{DynamicResource SyntaxTypeBrush}"
-                                                           FontWeight="SemiBold"
-                                                           FontSize="12"
-                                                           Margin="0,0,8,0"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding Key}"/>
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding DisplayValue}"
-                                                           Foreground="{DynamicResource TextPrimaryBrush}"
-                                                           FontFamily="Consolas, Cascadia Mono, Courier New"
-                                                           FontSize="12"
-                                                           TextWrapping="Wrap"/>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <TextBlock x:Name="lbl_sql_where_header"
-                                       Text="WHERE (0)"
-                                       Style="{StaticResource sc_section_header}"
-                                       Tag="sc_section_header"
-                                       Margin="0,10,0,4"
-                                       Visibility="Collapsed"/>
-                            <ItemsControl x:Name="ic_sql_where_pairs" Tag="sc_sql_pairs_list">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Tag="sc_sql_pair_row"
-                                                Background="{DynamicResource BgElevatedBrush}"
-                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="4"
-                                                Padding="8,5"
-                                                Margin="0,0,0,4"
-                                                Cursor="Hand"
-                                                MouseLeftButtonUp="OnSqlPairRowClick"
-                                                ToolTip="Click to jump to line">
-                                            <Border.ContextMenu>
-                                                <ContextMenu>
-                                                    <MenuItem Header="Copy Key = Value" Click="OnSqlPairCopyClick"/>
-                                                    <MenuItem Header="Copy Value" Click="OnSqlPairCopyValueClick"/>
-                                                    <MenuItem Header="Go to Line" Click="OnSqlPairGoToLineClick"/>
-                                                </ContextMenu>
-                                            </Border.ContextMenu>
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" MinWidth="90" MaxWidth="145"/>
-                                                    <ColumnDefinition Width="*"/>
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0"
-                                                           Text="{Binding Key}"
-                                                           Foreground="{DynamicResource SyntaxFunctionBrush}"
-                                                           FontWeight="SemiBold"
-                                                           FontSize="12"
-                                                           Margin="0,0,8,0"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           ToolTip="{Binding Key}"/>
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding DisplayValue}"
-                                                           Foreground="{DynamicResource TextPrimaryBrush}"
-                                                           FontFamily="Consolas, Cascadia Mono, Courier New"
-                                                           FontSize="12"
-                                                           TextWrapping="Wrap"/>
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-
-                            <TextBlock x:Name="lbl_sql_empty"
-                                       Text="Select a line to inspect SQL fields."
-                                       Foreground="{DynamicResource TextMutedBrush}"
-                                       FontSize="12"
-                                       Margin="0,8,0,0"
-                                       TextWrapping="Wrap"
-                                       Visibility="Collapsed"/>
-                        </StackPanel>
-                    </ScrollViewer>
+                        <TextBlock x:Name="lbl_sql_empty"
+                                   Text="Select a line to inspect SQL fields."
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="12"
+                                   Margin="0,8,0,0"
+                                   VerticalAlignment="Top"
+                                   TextWrapping="Wrap"
+                                   IsHitTestVisible="False"
+                                   Visibility="Collapsed"/>
+                    </Grid>
                 </Grid>
             </Border>
         </Grid>

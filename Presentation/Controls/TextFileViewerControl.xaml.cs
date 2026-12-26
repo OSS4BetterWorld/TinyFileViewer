@@ -1617,12 +1617,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         _sqlInputTruncated = false;
         _activeSqlLineNumber = 0;
         _lastSqlEditorLineIndex = -1;
-        ic_sql_select_pairs.ItemsSource = null;
-        ic_sql_insert_pairs.ItemsSource = null;
-        ic_sql_where_pairs.ItemsSource = null;
-        lbl_sql_select_header.Visibility = Visibility.Collapsed;
-        lbl_sql_insert_header.Visibility = Visibility.Collapsed;
-        lbl_sql_where_header.Visibility = Visibility.Collapsed;
+        lst_sql_fields_virtual.ItemsSource = null;
         lbl_sql_count.Text = "0";
         badge_sql_count.ToolTip = null;
         lbl_sql_empty.Visibility = Visibility.Collapsed;
@@ -1759,20 +1754,10 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
             ? _sqlInsights.WherePairs.Where(p => MatchesSqlFilter(p, filter)).ToList()
             : _sqlInsights.WherePairs;
 
-        ic_sql_select_pairs.ItemsSource = selectList;
-        ic_sql_insert_pairs.ItemsSource = insertList;
-        ic_sql_where_pairs.ItemsSource = whereList;
+        var virtualSqlList = new VirtualizingSqlFieldList(selectList, insertList, whereList);
+        lst_sql_fields_virtual.ItemsSource = virtualSqlList;
 
-        lbl_sql_select_header.Text = $"SELECT ({selectList.Count})";
-        lbl_sql_select_header.Visibility = selectList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        lbl_sql_insert_header.Text = $"INSERT ({insertList.Count})";
-        lbl_sql_insert_header.Visibility = insertList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        lbl_sql_where_header.Text = $"WHERE ({whereList.Count})";
-        lbl_sql_where_header.Visibility = whereList.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-
-        int total = selectList.Count + insertList.Count + whereList.Count;
+        int total = virtualSqlList.PairCount;
         bool isTruncated = _sqlInputTruncated || _sqlInsights.IsTruncated;
         lbl_sql_count.Text = isTruncated ? $"{total}+" : total.ToString();
         badge_sql_count.ToolTip = isTruncated
@@ -1839,9 +1824,16 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
         StatusChanged?.Invoke(this, $"Copied {_sqlInsights.TotalCount} SQL field/value pair(s)");
     }
 
+    private static SqlFieldValuePair? ExtractSqlPair(object? dataContext) => dataContext switch
+    {
+        SqlFieldValuePair pair => pair,
+        SqlFieldListItem { Pair: not null } item => item.Pair,
+        _ => null
+    };
+
     private void OnSqlPairRowClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: SqlFieldValuePair pair })
+        if (sender is FrameworkElement el && ExtractSqlPair(el.DataContext) is SqlFieldValuePair pair)
         {
             JumpToSqlLine(pair.LineNumber);
         }
@@ -1849,7 +1841,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
     private void OnSqlPairCopyClick(object sender, RoutedEventArgs e)
     {
-        if (_clipboard is not null && sender is MenuItem { DataContext: SqlFieldValuePair pair })
+        if (_clipboard is not null && sender is MenuItem mi && ExtractSqlPair(mi.DataContext) is SqlFieldValuePair pair)
         {
             _clipboard.SetText($"{pair.Key} = {pair.DisplayValue}");
             StatusChanged?.Invoke(this, $"Copied: {pair.Key} = {pair.DisplayValue}");
@@ -1858,7 +1850,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
     private void OnSqlPairCopyValueClick(object sender, RoutedEventArgs e)
     {
-        if (_clipboard is not null && sender is MenuItem { DataContext: SqlFieldValuePair pair })
+        if (_clipboard is not null && sender is MenuItem mi && ExtractSqlPair(mi.DataContext) is SqlFieldValuePair pair)
         {
             _clipboard.SetText(pair.DisplayValue);
             StatusChanged?.Invoke(this, $"Copied value: {pair.DisplayValue}");
@@ -1867,7 +1859,7 @@ public partial class TextFileViewerControl : UserControl, IEditableDocumentContr
 
     private void OnSqlPairGoToLineClick(object sender, RoutedEventArgs e)
     {
-        if (sender is MenuItem { DataContext: SqlFieldValuePair pair })
+        if (sender is MenuItem mi && ExtractSqlPair(mi.DataContext) is SqlFieldValuePair pair)
         {
             JumpToSqlLine(pair.LineNumber);
         }

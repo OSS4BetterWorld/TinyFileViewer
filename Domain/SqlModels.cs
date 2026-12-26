@@ -51,3 +51,18 @@ public sealed record SqlQueryInsights(
 
     public int TotalCount => SelectPairs.Count + InsertPairsList.Count + WherePairs.Count;
 }
+
+/// <summary>
+/// Flat row item for the virtualized SQL Fields ListBox (either a clause section header or a field/value pair).
+/// </summary>
+public sealed record SqlFieldListItem(
+    bool IsHeader,
+    string HeaderText = "",
+    SqlFieldValuePair? Pair = null)
+{
+    public bool IsPair => !IsHeader && Pair is not null;
+    public SqlClauseKind Clause => Pair?.Clause ?? SqlClauseKind.Select;
+    public string Key => Pair?.Key ?? string.Empty;
+    public string DisplayValue => Pair?.DisplayValue ?? string.Empty;
+    public int LineNumber => Pair?.LineNumber ?? 1;
+}
