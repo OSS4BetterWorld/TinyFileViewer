@@ -52,3 +52,15 @@
 ### 7. Persistence Across Restart
 1. Close and relaunch TinyFileViewer.
    - Expected: All workspace checklists, default checklist configuration, group custom checklists, copied checklists, and `DoneStatus` values are preserved.
+
+### 8. Switch Checklist View Modes (List vs Columns)
+1. Open a checklist with 4+ items (in Document Center `Checklists` panel or `Workspace Checklists` dialog).
+   - Expected: Defaults to `List` mode (single vertical column).
+2. Click `Cols`.
+   - Expected: Items split evenly into **2 columns** by default (`cmb_gc_columns` / `cmb_ws_cl_columns` appears showing `2`).
+3. Change column count selector from `2` to `3`.
+   - Expected: Items re-flow across 3 equal-width columns.
+4. Click `List`.
+   - Expected: Items return to single-column list mode.
+5. Switch back to `Cols` (2 columns) and restart TinyFileViewer.
+   - Expected: Chosen view mode and column count are persisted per checklist.

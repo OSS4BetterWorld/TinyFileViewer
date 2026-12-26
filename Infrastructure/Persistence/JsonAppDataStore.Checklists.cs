@@ -232,6 +232,38 @@ public sealed partial class JsonAppDataStore
         if (updated) Save();
     }
 
+    public void SetWorkspaceChecklistViewMode(
+        string workspaceId,
+        string checklistId,
+        ChecklistViewMode viewMode,
+        int? columnCount = null)
+    {
+        bool updated = false;
+        lock (_sync)
+        {
+            var ws = FindWorkspaceUnsafe(workspaceId);
+            var checklist = ws?.Checklists.FirstOrDefault(c => string.Equals(c.Id, checklistId, StringComparison.Ordinal));
+            if (checklist is null) return;
+
+            if (checklist.ViewMode != viewMode)
+            {
+                checklist.ViewMode = viewMode;
+                updated = true;
+            }
+
+            if (columnCount.HasValue)
+            {
+                int clamped = ChecklistService.ClampColumnCount(columnCount.Value);
+                if (checklist.ColumnCount != clamped)
+                {
+                    checklist.ColumnCount = clamped;
+                    updated = true;
+                }
+            }
+        }
+        if (updated) Save();
+    }
+
     public int ApplyWorkspaceDefaultChecklistToAllGroups(string workspaceId)
     {
         int applied = 0;
@@ -392,6 +424,39 @@ public sealed partial class JsonAppDataStore
         if (updated) Save();
     }
 
+    public void SetGroupChecklistViewMode(
+        string workspaceId,
+        string groupId,
+        string checklistId,
+        ChecklistViewMode viewMode,
+        int? columnCount = null)
+    {
+        bool updated = false;
+        lock (_sync)
+        {
+            var group = FindGroupUnsafe(workspaceId, groupId);
+            var checklist = group?.Checklists.FirstOrDefault(c => string.Equals(c.Id, checklistId, StringComparison.Ordinal));
+            if (checklist is null) return;
+
+            if (checklist.ViewMode != viewMode)
+            {
+                checklist.ViewMode = viewMode;
+                updated = true;
+            }
+
+            if (columnCount.HasValue)
+            {
+                int clamped = ChecklistService.ClampColumnCount(columnCount.Value);
+                if (checklist.ColumnCount != clamped)
+                {
+                    checklist.ColumnCount = clamped;
+                    updated = true;
+                }
+            }
+        }
+        if (updated) Save();
+    }
+
     public Checklist? CopyChecklistToGroup(
         string sourceWorkspaceId,
         string sourceGroupId,
@@ -457,6 +522,8 @@ public sealed partial class JsonAppDataStore
         Id = source.Id,
         Name = source.Name,
         SourceWorkspaceChecklistId = source.SourceWorkspaceChecklistId,
+        ViewMode = source.ViewMode,
+        ColumnCount = ChecklistService.ClampColumnCount(source.ColumnCount),
         Items = (source.Items ?? []).Select(CloneItemWithId).ToList()
     };
 

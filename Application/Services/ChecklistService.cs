@@ -9,6 +9,13 @@ namespace TinyFileViewer.Application.Services;
 /// </summary>
 public static class ChecklistService
 {
+    public const int DefaultColumnCount = 2;
+    public const int MinColumnCount = 2;
+    public const int MaxColumnCount = 6;
+
+    public static int ClampColumnCount(int columnCount)
+        => Math.Clamp(columnCount <= 0 ? DefaultColumnCount : columnCount, MinColumnCount, MaxColumnCount);
+
     public static Checklist? ResolveDefaultChecklist(Workspace workspace)
     {
         if (workspace.Checklists is null || workspace.Checklists.Count == 0)
@@ -56,6 +63,8 @@ public static class ChecklistService
             Id = Guid.NewGuid().ToString("N"),
             Name = string.IsNullOrWhiteSpace(source.Name) ? "Checklist" : source.Name.Trim(),
             SourceWorkspaceChecklistId = linkToWorkspaceSource ? source.Id : null,
+            ViewMode = source.ViewMode,
+            ColumnCount = ClampColumnCount(source.ColumnCount),
             Items = (source.Items ?? [])
                 .Select(item => new ChecklistItem
                 {
@@ -201,6 +210,7 @@ public static class ChecklistService
             checklist.Id = Guid.NewGuid().ToString("N");
         }
         checklist.Name = string.IsNullOrWhiteSpace(checklist.Name) ? "Checklist" : checklist.Name.Trim();
+        checklist.ColumnCount = ClampColumnCount(checklist.ColumnCount);
         checklist.Items ??= [];
         foreach (var item in checklist.Items)
         {

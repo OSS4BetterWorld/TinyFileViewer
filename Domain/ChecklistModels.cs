@@ -8,12 +8,20 @@ public sealed class ChecklistItem
     public string? SourceItemId { get; set; }
 }
 
+public enum ChecklistViewMode
+{
+    List = 0,
+    Columns = 1
+}
+
 public sealed class Checklist
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Name { get; set; } = "Checklist";
     public List<ChecklistItem> Items { get; set; } = [];
     public string? SourceWorkspaceChecklistId { get; set; }
+    public ChecklistViewMode ViewMode { get; set; } = ChecklistViewMode.List;
+    public int ColumnCount { get; set; } = 2;
 }
 
 public readonly record struct ChecklistProgress(int DoneCount, int TotalCount)

@@ -17,6 +17,7 @@ public interface IChecklistStore
     ChecklistItem? AddWorkspaceChecklistItem(string workspaceId, string checklistId, string text);
     void UpdateWorkspaceChecklistItem(string workspaceId, string checklistId, string itemId, string? text = null, bool? doneStatus = null);
     void RemoveWorkspaceChecklistItem(string workspaceId, string checklistId, string itemId);
+    void SetWorkspaceChecklistViewMode(string workspaceId, string checklistId, ChecklistViewMode viewMode, int? columnCount = null);
     int ApplyWorkspaceDefaultChecklistToAllGroups(string workspaceId);
 
     IReadOnlyList<Checklist> GetGroupChecklists(string workspaceId, string groupId);
@@ -27,6 +28,7 @@ public interface IChecklistStore
     void UpdateGroupChecklistItem(string workspaceId, string groupId, string checklistId, string itemId, string? text = null, bool? doneStatus = null);
     void SetGroupChecklistItemDoneStatus(string workspaceId, string groupId, string checklistId, string itemId, bool doneStatus);
     void RemoveGroupChecklistItem(string workspaceId, string groupId, string checklistId, string itemId);
+    void SetGroupChecklistViewMode(string workspaceId, string groupId, string checklistId, ChecklistViewMode viewMode, int? columnCount = null);
     Checklist? CopyChecklistToGroup(
         string sourceWorkspaceId,
         string sourceGroupId,

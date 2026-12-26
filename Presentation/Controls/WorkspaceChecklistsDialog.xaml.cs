@@ -13,6 +13,7 @@ public partial class WorkspaceChecklistsDialog : Window
     private readonly IChecklistStore _checklistStore;
     private readonly string _workspaceId;
     private string? _selectedChecklistId;
+    private bool _isSyncingViewControls;
     public bool HasChanges { get; private set; }
 
     public WorkspaceChecklistsDialog(IAppDataStore appData, IChecklistStore checklistStore, string workspaceId)
@@ -21,6 +22,9 @@ public partial class WorkspaceChecklistsDialog : Window
         _appData = appData;
         _checklistStore = checklistStore;
         _workspaceId = workspaceId;
+
+        cmb_ws_cl_columns.ItemsSource = ChecklistLayoutBuilder.SupportedColumnCounts;
+        cmb_ws_cl_columns.SelectedItem = ChecklistService.DefaultColumnCount;
 
         var ws = _appData.State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal));
         lbl_ws_cl_title.Text = ws is null ? "Workspace Checklists" : $"Workspace Checklists — {ws.Name}";
@@ -35,7 +39,9 @@ public partial class WorkspaceChecklistsDialog : Window
     {
         var ws = GetWorkspace();
         sp_ws_cl_list.Children.Clear();
-        sp_ws_cl_items.Children.Clear();
+        grid_ws_cl_items.Children.Clear();
+        grid_ws_cl_items.ColumnDefinitions.Clear();
+        grid_ws_cl_items.RowDefinitions.Clear();
 
         if (ws is null)
         {
@@ -151,9 +157,11 @@ public partial class WorkspaceChecklistsDialog : Window
                 Margin = new Thickness(4, 12, 4, 4)
             };
             hint.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-            sp_ws_cl_items.Children.Add(hint);
+            grid_ws_cl_items.Children.Add(hint);
             return;
         }
+
+        SyncViewModeControls(selected.ViewMode, selected.ColumnCount);
 
         if (selected.Items.Count == 0)
         {
@@ -164,14 +172,55 @@ public partial class WorkspaceChecklistsDialog : Window
                 Margin = new Thickness(4, 10, 4, 4)
             };
             emptyItems.SetResourceReference(TextBlock.ForegroundProperty, "TextMutedBrush");
-            sp_ws_cl_items.Children.Add(emptyItems);
+            grid_ws_cl_items.Children.Add(emptyItems);
             return;
         }
 
-        foreach (var item in selected.Items)
+        var itemElements = selected.Items.Select(item => BuildTemplateItemRow(selected.Id, item)).ToList();
+        ChecklistLayoutBuilder.PopulateItems(grid_ws_cl_items, itemElements, selected.ViewMode, selected.ColumnCount);
+    }
+
+    private void SyncViewModeControls(ChecklistViewMode viewMode, int columnCount)
+    {
+        bool isColumns = viewMode == ChecklistViewMode.Columns;
+        btn_ws_cl_view_list.Style = (Style)FindResource(isColumns ? "sc_btn" : "sc_btn_primary");
+        btn_ws_cl_view_list.Tag = isColumns ? "sc_btn" : "sc_btn_primary";
+        btn_ws_cl_view_columns.Style = (Style)FindResource(isColumns ? "sc_btn_primary" : "sc_btn");
+        btn_ws_cl_view_columns.Tag = isColumns ? "sc_btn_primary" : "sc_btn";
+        cmb_ws_cl_columns.Visibility = isColumns ? Visibility.Visible : Visibility.Collapsed;
+
+        _isSyncingViewControls = true;
+        try
         {
-            sp_ws_cl_items.Children.Add(BuildTemplateItemRow(selected.Id, item));
+            cmb_ws_cl_columns.SelectedItem = ChecklistService.ClampColumnCount(columnCount);
         }
+        finally
+        {
+            _isSyncingViewControls = false;
+        }
+    }
+
+    private void OnViewListClick(object sender, RoutedEventArgs e)
+        => SetSelectedChecklistViewMode(ChecklistViewMode.List);
+
+    private void OnViewColumnsClick(object sender, RoutedEventArgs e)
+        => SetSelectedChecklistViewMode(ChecklistViewMode.Columns);
+
+    private void OnColumnCountSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isSyncingViewControls) return;
+        if (cmb_ws_cl_columns.SelectedItem is int colCount)
+        {
+            SetSelectedChecklistViewMode(ChecklistViewMode.Columns, colCount);
+        }
+    }
+
+    private void SetSelectedChecklistViewMode(ChecklistViewMode mode, int? columnCount = null)
+    {
+        if (_selectedChecklistId is null) return;
+        _checklistStore.SetWorkspaceChecklistViewMode(_workspaceId, _selectedChecklistId, mode, columnCount);
+        HasChanges = true;
+        Refresh();
     }
 
     private UIElement BuildTemplateItemRow(string checklistId, ChecklistItem item)
@@ -284,6 +333,9 @@ public partial class WorkspaceChecklistsDialog : Window
 
     private void SetDetailControlsEnabled(bool enabled)
     {
+        btn_ws_cl_view_list.IsEnabled = enabled;
+        btn_ws_cl_view_columns.IsEnabled = enabled;
+        cmb_ws_cl_columns.IsEnabled = enabled;
         btn_ws_cl_rename.IsEnabled = enabled;
         btn_ws_cl_delete.IsEnabled = enabled;
         txt_ws_cl_new_item.IsEnabled = enabled;

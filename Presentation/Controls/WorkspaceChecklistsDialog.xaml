@@ -106,7 +106,31 @@
                     </Grid.RowDefinitions>
 
                     <DockPanel Grid.Row="0" Margin="0,0,0,10">
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="btn_ws_cl_view_list"
+                                    Content="List"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Padding="7,3"
+                                    ToolTip="Display items in a single-column list"
+                                    Click="OnViewListClick"/>
+                            <Button x:Name="btn_ws_cl_view_columns"
+                                    Content="Cols"
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Padding="7,3"
+                                    Margin="2,0,0,0"
+                                    ToolTip="Display items split across multiple columns"
+                                    Click="OnViewColumnsClick"/>
+                            <ComboBox x:Name="cmb_ws_cl_columns"
+                                      Width="48"
+                                      Style="{StaticResource sc_combo}"
+                                      Tag="sc_combo"
+                                      Padding="6,2"
+                                      Margin="3,0,8,0"
+                                      Visibility="Collapsed"
+                                      ToolTip="Number of columns"
+                                      SelectionChanged="OnColumnCountSelectionChanged"/>
                             <Button x:Name="btn_ws_cl_rename"
                                     Content="Rename"
                                     Style="{StaticResource sc_btn}"
@@ -143,7 +167,7 @@
                     </DockPanel>
 
                     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="sp_ws_cl_items"/>
+                        <Grid x:Name="grid_ws_cl_items"/>
                     </ScrollViewer>
 
                     <DockPanel Grid.Row="2" Margin="0,10,0,0">

@@ -359,4 +359,45 @@ public sealed class ChecklistTests : IDisposable
         Assert.Equal("Shared Checklist", ws2Lists[0].Name);
         Assert.True(ws2Lists[0].Items[0].DoneStatus);
     }
+
+    [Fact]
+    public void ChecklistViewMode_DefaultsToListAndTwoColumns_AndPersistsWithClamping()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+        var ws = store.GetActiveWorkspace();
+        var group1 = ws.PinnedGroups[0];
+        var group2 = store.CreatePinnedGroup(ws.Id, "Group 2");
+
+        var wsCl = store.CreateWorkspaceChecklist(ws.Id, "Release", ["A", "B", "C", "D"]);
+        Assert.Equal(ChecklistViewMode.List, wsCl.ViewMode);
+        Assert.Equal(2, wsCl.ColumnCount);
+
+        store.SetWorkspaceChecklistViewMode(ws.Id, wsCl.Id, ChecklistViewMode.Columns);
+        Assert.Equal(ChecklistViewMode.Columns, store.GetWorkspaceChecklists(ws.Id)[0].ViewMode);
+        Assert.Equal(2, store.GetWorkspaceChecklists(ws.Id)[0].ColumnCount);
+
+        // Clamp out-of-range column counts
+        store.SetWorkspaceChecklistViewMode(ws.Id, wsCl.Id, ChecklistViewMode.Columns, columnCount: 99);
+        Assert.Equal(ChecklistService.MaxColumnCount, store.GetWorkspaceChecklists(ws.Id)[0].ColumnCount);
+
+        store.SetWorkspaceChecklistViewMode(ws.Id, wsCl.Id, ChecklistViewMode.Columns, columnCount: 0);
+        Assert.Equal(ChecklistService.DefaultColumnCount, store.GetWorkspaceChecklists(ws.Id)[0].ColumnCount);
+
+        // Group checklist view mode is independent and copied cleanly
+        var g1Cl = store.GetGroupChecklists(ws.Id, group1.Id)[0];
+        store.SetGroupChecklistViewMode(ws.Id, group1.Id, g1Cl.Id, ChecklistViewMode.Columns, columnCount: 3);
+
+        var copied = store.CopyChecklistToGroup(ws.Id, group1.Id, g1Cl.Id, ws.Id, group2.Id, resetDoneStatus: true);
+        Assert.NotNull(copied);
+        Assert.Equal(ChecklistViewMode.Columns, copied.ViewMode);
+        Assert.Equal(3, copied.ColumnCount);
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+        var reloadedG1Cl = reloaded.GetGroupChecklists(ws.Id, group1.Id)[0];
+        Assert.Equal(ChecklistViewMode.Columns, reloadedG1Cl.ViewMode);
+        Assert.Equal(3, reloadedG1Cl.ColumnCount);
+        Assert.Equal(ChecklistViewMode.List, reloaded.GetGroupChecklists(ws.Id, group2.Id)[0].ViewMode);
+    }
 }
