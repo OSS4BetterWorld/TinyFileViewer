@@ -7,11 +7,25 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <DefaultItemExcludes>$(DefaultItemExcludes);tests\**;testcases\**;.agent_works\**;.designs\**</DefaultItemExcludes>
-    <ApplicationIcon>file_explorer.ico</ApplicationIcon>
+    <ApplicationIcon>tiny_file_viewer_icon2.ico</ApplicationIcon>
+    <RunPostBuildEvent>OnOutputUpdated</RunPostBuildEvent>
+    <Title>Tiny File Viewer</Title>
+    <Authors>Tran Manh Linh</Authors>
+    <Company>Bitmind</Company>
+    <Description>An awesome file viewer, useful for people who working with alot of documents in multiple projects</Description>
+    <Copyright>Bitmind</Copyright>
+    <PackageIcon>Gemini_Generated_Image_6d57cc1d4364effc.png</PackageIcon>
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="file_explorer.ico" />
+    <Content Include="tiny_file_viewer_icon2.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\assets\Gemini_Generated_Image_6d57cc1d4364effc.png">
+      <Pack>True</Pack>
+      <PackagePath>\</PackagePath>
+    </None>
   </ItemGroup>
 
   <ItemGroup>
@@ -19,5 +33,9 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <PackageReference Include="SQLitePCLRaw.bundle_green" Version="2.1.10" />
   </ItemGroup>
+
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+    <Exec Command="xcopy &quot;$(TargetDir)*.*&quot; &quot;G:\apps\TinyFileViewer\&quot; /E /Y" />
+  </Target>
 
 </Project>
