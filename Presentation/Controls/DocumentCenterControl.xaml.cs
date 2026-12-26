@@ -27,6 +27,7 @@ public partial class DocumentCenterControl : UserControl
     private sealed record PinnedCardEntry(string FilePath, Border Card, Color? HighlightColor);
 
     private IAppDataStore? _appData;
+    private IChecklistStore? _checklistStore;
     private IFileTypeDetector? _fileTypeDetector;
     private string? _activeGroupId;
     private string? _renamingGroupId;
@@ -96,10 +97,16 @@ public partial class DocumentCenterControl : UserControl
     public void Initialize(IAppDataStore appData, IFileTypeDetector fileTypeDetector)
     {
         _appData = appData;
+        _checklistStore = appData as IChecklistStore;
         _fileTypeDetector = fileTypeDetector;
         _activeGroupId ??= _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault()?.Id;
+        ctrl_dc_group_checklists.StatusChanged -= OnGroupChecklistsStatusChanged;
+        ctrl_dc_group_checklists.StatusChanged += OnGroupChecklistsStatusChanged;
         Refresh();
     }
+
+    private void OnGroupChecklistsStatusChanged(object? sender, string message)
+        => StatusChanged?.Invoke(this, message);
 
     public void OnWorkspaceChanged()
     {
@@ -387,10 +394,14 @@ public partial class DocumentCenterControl : UserControl
             var workspacePaletteItem = new MenuItem { Header = "Workspace Color Palette..." };
             workspacePaletteItem.Click += (_, _) => OpenWorkspacePaletteEditor(activeWorkspaceId);
 
+            var workspaceChecklistsItem = new MenuItem { Header = "Workspace Checklists..." };
+            workspaceChecklistsItem.Click += (_, _) => OpenWorkspaceChecklistsDialog();
+
             menu.Items.Add(renameItem);
             menu.Items.Add(shareItem);
             menu.Items.Add(groupPaletteItem);
             menu.Items.Add(workspacePaletteItem);
+            menu.Items.Add(workspaceChecklistsItem);
             menu.Items.Add(deleteItem);
             btn.ContextMenu = menu;
             if (group.IsPublic)
@@ -418,6 +429,7 @@ public partial class DocumentCenterControl : UserControl
         var group = _appData.GetActiveWorkspace().PinnedGroups.FirstOrDefault(g => g.Id == _activeGroupId);
         if (group is null) return;
 
+        BindGroupChecklists();
         SyncSortSelector(group.SortMode);
 
         string filter = txt_dc_filter.Text.Trim();
@@ -451,6 +463,38 @@ public partial class DocumentCenterControl : UserControl
         foreach (string path in files)
         {
             sp_pinned_files.Children.Add(BuildPinnedRow(group.Id, path));
+        }
+    }
+
+    private void BindGroupChecklists()
+    {
+        if (_appData is null || _checklistStore is null)
+        {
+            ctrl_dc_group_checklists.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        ctrl_dc_group_checklists.Visibility = Visibility.Visible;
+        var activeWorkspace = _appData.GetActiveWorkspace();
+        ctrl_dc_group_checklists.Bind(_appData, _checklistStore, activeWorkspace.Id, _activeGroupId);
+    }
+
+    private void OnManageWorkspaceChecklistsClick(object sender, RoutedEventArgs e)
+        => OpenWorkspaceChecklistsDialog();
+
+    private void OpenWorkspaceChecklistsDialog()
+    {
+        if (_appData is null || _checklistStore is null) return;
+        var ws = _appData.GetActiveWorkspace();
+        var dlg = new WorkspaceChecklistsDialog(_appData, _checklistStore, ws.Id)
+        {
+            Owner = Window.GetWindow(this)
+        };
+        dlg.ShowDialog();
+        if (dlg.HasChanges)
+        {
+            Refresh();
+            StatusChanged?.Invoke(this, $"Updated checklists for workspace '{ws.Name}'");
         }
     }
 

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using TinyFileViewer.Application.Interfaces;
+using TinyFileViewer.Application.Services;
 using TinyFileViewer.Application.Telemetry;
 using TinyFileViewer.Domain;
 
@@ -9,7 +10,7 @@ namespace TinyFileViewer.Infrastructure.Persistence;
 /// <summary>
 /// Persists recent documents, pinned document groups, and per-file highlight settings in AppData.
 /// </summary>
-public sealed class JsonAppDataStore : IAppDataStore
+public sealed partial class JsonAppDataStore : IAppDataStore, IChecklistStore
 {
     private const int MaxRecentDocuments = 25;
 
@@ -333,6 +334,7 @@ public sealed class JsonAppDataStore : IAppDataStore
         {
             var ws = State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, workspaceId, StringComparison.Ordinal))
                 ?? throw new ArgumentException($"Workspace '{workspaceId}' not found.", nameof(workspaceId));
+            ChecklistService.ApplyDefaultChecklistToGroup(ws, group);
             ws.PinnedGroups.Add(group);
         }
         Save();
@@ -523,7 +525,9 @@ public sealed class JsonAppDataStore : IAppDataStore
                 PinnedGroups = ws.PinnedGroups
                     .Where(g => !sharedIdSet.Contains(g.Id))
                     .ToList(),
-                ColorPalette = PinnedFileHighlightPalette.NormalizePalette(ws.ColorPalette)
+                ColorPalette = PinnedFileHighlightPalette.NormalizePalette(ws.ColorPalette),
+                Checklists = ws.Checklists ?? [],
+                DefaultChecklistId = ws.DefaultChecklistId
             }).ToList()
         };
     }
@@ -1094,6 +1098,16 @@ public sealed class JsonAppDataStore : IAppDataStore
             ws.PinnedGroups ??= [];
             ws.SharedGroupIds ??= [];
             ws.ColorPalette = PinnedFileHighlightPalette.NormalizePalette(ws.ColorPalette);
+            ws.Checklists ??= [];
+            foreach (var checklist in ws.Checklists)
+            {
+                ChecklistService.NormalizeChecklist(checklist);
+            }
+            if (!string.IsNullOrWhiteSpace(ws.DefaultChecklistId) &&
+                !ws.Checklists.Any(c => string.Equals(c.Id, ws.DefaultChecklistId, StringComparison.Ordinal)))
+            {
+                ws.DefaultChecklistId = null;
+            }
             foreach (var g in ws.PinnedGroups)
             {
                 NormalizeGroup(g);
@@ -1122,6 +1136,11 @@ public sealed class JsonAppDataStore : IAppDataStore
             g.FileHighlightColors ?? [],
             StringComparer.OrdinalIgnoreCase);
         g.CustomColorPalette = PinnedFileHighlightPalette.NormalizePalette(g.CustomColorPalette);
+        g.Checklists ??= [];
+        foreach (var checklist in g.Checklists)
+        {
+            ChecklistService.NormalizeChecklist(checklist);
+        }
     }
 
     private static void MigrateAndHydrateSharedGroups(AppDataState state)
@@ -1289,12 +1308,14 @@ public sealed class JsonAppDataStore : IAppDataStore
     {
         if (workspace.PinnedGroups.Count == 0)
         {
-            workspace.PinnedGroups.Add(new PinnedDocumentGroup
+            var group = new PinnedDocumentGroup
             {
                 Id = workspace.Id == "default" ? "default" : Guid.NewGuid().ToString("N"),
                 Name = "Pinned Group",
                 FilePaths = []
-            });
+            };
+            ChecklistService.ApplyDefaultChecklistToGroup(workspace, group);
+            workspace.PinnedGroups.Add(group);
         }
     }
 

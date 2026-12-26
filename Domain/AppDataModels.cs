@@ -22,6 +22,7 @@ public sealed class PinnedDocumentGroup
     public List<string> FilePaths { get; set; } = [];
     public Dictionary<string, string> FileHighlightColors { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<HighlightColorPreset> CustomColorPalette { get; set; } = [];
+    public List<Checklist> Checklists { get; set; } = [];
 }
 
 public sealed class Workspace
@@ -31,6 +32,8 @@ public sealed class Workspace
     public List<PinnedDocumentGroup> PinnedGroups { get; set; } = [];
     public List<string> SharedGroupIds { get; set; } = [];
     public List<HighlightColorPreset> ColorPalette { get; set; } = [];
+    public List<Checklist> Checklists { get; set; } = [];
+    public string? DefaultChecklistId { get; set; }
 }
 
 public readonly record struct CsvCellCoord(int RowIndex, int ColumnIndex);

@@ -1,0 +1,154 @@
+<UserControl x:Class="TinyFileViewer.Presentation.Controls.GroupChecklistPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="ctrl_group_checklist_panel"
+             Tag="sc_group_checklist_panel">
+    <Border x:Name="border_group_checklist_root"
+            Background="{DynamicResource BgElevatedBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="10,7"
+            Tag="sc_checklist_panel">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Collapsible Header -->
+            <DockPanel Grid.Row="0" LastChildFill="False">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="btn_gc_new"
+                            Content="+ New Checklist"
+                            Style="{StaticResource sc_btn}"
+                            Tag="sc_btn"
+                            Padding="8,3"
+                            ToolTip="Create a custom checklist for this Pinned Group"
+                            Click="OnNewChecklistClick"/>
+                </StackPanel>
+
+                <Button x:Name="btn_gc_toggle"
+                        DockPanel.Dock="Left"
+                        Style="{StaticResource sc_btn}"
+                        Tag="sc_btn"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Padding="2,2,8,2"
+                        Click="OnToggleExpandedClick">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="lbl_gc_arrow"
+                                   Text="▸"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,6,0"/>
+                        <TextBlock Text="Checklists"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock x:Name="lbl_gc_summary"
+                                   Text="(0)"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="6,0,0,0"/>
+                    </StackPanel>
+                </Button>
+            </DockPanel>
+
+            <!-- Expanded Body -->
+            <Grid x:Name="grid_gc_body" Grid.Row="1" Margin="0,8,0,0" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Checklist Tabs (Multiple checklists per Pinned Group) -->
+                <ScrollViewer Grid.Row="0"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled"
+                              Margin="0,0,0,8">
+                    <StackPanel x:Name="sp_gc_tabs" Orientation="Horizontal"/>
+                </ScrollViewer>
+
+                <!-- Active Checklist Actions Bar -->
+                <DockPanel x:Name="bar_gc_actions" Grid.Row="1" Margin="0,0,0,6" Visibility="Collapsed">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="btn_gc_rename"
+                                Content="Rename"
+                                Style="{StaticResource sc_btn}"
+                                Tag="sc_btn"
+                                Padding="7,2"
+                                Click="OnRenameChecklistClick"/>
+                        <Button x:Name="btn_gc_copy"
+                                Content="Copy to..."
+                                Style="{StaticResource sc_btn}"
+                                Tag="sc_btn"
+                                Padding="7,2"
+                                Margin="4,0,0,0"
+                                ToolTip="Copy this checklist to another Pinned Group"
+                                Click="OnCopyChecklistClick"/>
+                        <Button x:Name="btn_gc_delete"
+                                Content="Delete"
+                                Style="{StaticResource sc_btn_danger}"
+                                Tag="sc_btn_danger"
+                                Padding="7,2"
+                                Margin="4,0,0,0"
+                                Click="OnDeleteChecklistClick"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="lbl_gc_active_name"
+                                   Text=""
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                        <Border x:Name="badge_gc_source"
+                                Style="{StaticResource sc_badge}"
+                                Tag="sc_badge"
+                                Margin="6,0,0,0"
+                                Visibility="Collapsed">
+                            <TextBlock Text="WORKSPACE DEFAULT"
+                                       FontSize="9"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentHoverBrush}"/>
+                        </Border>
+                        <TextBlock x:Name="lbl_gc_active_progress"
+                                   Text=""
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="6,0,0,0"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- Todo Items -->
+                <ScrollViewer Grid.Row="2"
+                              MaxHeight="155"
+                              VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="sp_gc_items"/>
+                </ScrollViewer>
+
+                <!-- Quick Add Item -->
+                <DockPanel x:Name="bar_gc_add_item" Grid.Row="3" Margin="0,6,0,0" Visibility="Collapsed">
+                    <Button x:Name="btn_gc_add_item"
+                            DockPanel.Dock="Right"
+                            Content="+ Add"
+                            Style="{StaticResource sc_btn_primary}"
+                            Tag="sc_btn_primary"
+                            Padding="10,3"
+                            Margin="6,0,0,0"
+                            Click="OnAddItemClick"/>
+                    <TextBox x:Name="txt_gc_new_item"
+                             Style="{StaticResource sc_input}"
+                             Tag="sc_input"
+                             ToolTip="Add a todo item and press Enter"
+                             KeyDown="OnNewItemKeyDown"/>
+                </DockPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>
