@@ -72,3 +72,13 @@
    - Expected: Automatically falls back to **List** mode so items remain easy to read.
 3. Click `List` or `Cols` manually to override `Auto`.
    - Expected: Stays pinned to the chosen mode regardless of item count or width; clicking `Auto` re-enables automatic switching.
+
+### 10. Copy Checklists Across Workspaces and Pinned Groups
+1. Open `Checklists...` (`Workspace Checklists`), select a workspace checklist, and click `Copy to...`.
+   - Expected: Dialog lists both `Workspace: <OtherWorkspace>` and `Group: <GroupName>` / `Group: <OtherWorkspace> / <GroupName>`.
+2. Copy to another Workspace (empty of checklists).
+   - Expected: Target Workspace receives an independent clone, and because it is its first checklist, it becomes its default and applies to all its Pinned Groups.
+3. Copy a Workspace checklist to a Pinned Group.
+   - Expected: Target Pinned Group receives an independent custom checklist (`SourceWorkspaceChecklistId == null`).
+4. In the Document Center `Checklists` panel on a Pinned Group, click `Copy to...`.
+   - Expected: Dialog lists `Workspace: <Name>` (current and other workspaces) and other `Group: ...` targets. Copying to a Workspace creates a new Workspace checklist template there.

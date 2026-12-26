@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Name="dlg_copy_checklist"
         Tag="sc_copy_checklist_dialog"
-        Title="Copy Checklist to Pinned Group"
-        Width="390"
+        Title="Copy Checklist"
+        Width="420"
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
@@ -12,14 +12,14 @@
         Foreground="{DynamicResource TextPrimaryBrush}">
     <StackPanel Margin="16">
         <TextBlock x:Name="lbl_copy_cl_header"
-                   Text="Copy checklist to another Pinned Group"
+                   Text="Copy checklist to:"
                    FontSize="14"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource TextPrimaryBrush}"
                    TextWrapping="Wrap"
                    Margin="0,0,0,12"/>
 
-        <TextBlock Text="Target Pinned Group"
+        <TextBlock Text="Target Workspace or Pinned Group"
                    FontSize="11.5"
                    Foreground="{DynamicResource TextSecondaryBrush}"
                    Margin="0,0,0,4"/>

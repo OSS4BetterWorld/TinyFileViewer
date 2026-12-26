@@ -284,6 +284,62 @@ public sealed partial class JsonAppDataStore
         return applied;
     }
 
+    public Checklist? CopyWorkspaceChecklistToWorkspace(
+        string sourceWorkspaceId,
+        string checklistId,
+        string targetWorkspaceId,
+        bool resetDoneStatus = false)
+    {
+        Checklist? copiedSnapshot = null;
+        lock (_sync)
+        {
+            var sourceWs = FindWorkspaceUnsafe(sourceWorkspaceId);
+            var targetWs = FindWorkspaceUnsafe(targetWorkspaceId);
+            var sourceChecklist = sourceWs?.Checklists.FirstOrDefault(c =>
+                string.Equals(c.Id, checklistId, StringComparison.Ordinal));
+            if (sourceWs is null || targetWs is null || sourceChecklist is null)
+            {
+                return null;
+            }
+
+            copiedSnapshot = AddClonedChecklistToWorkspaceUnsafe(targetWs, sourceChecklist, resetDoneStatus);
+        }
+
+        Save();
+        return copiedSnapshot;
+    }
+
+    public Checklist? CopyWorkspaceChecklistToGroup(
+        string sourceWorkspaceId,
+        string checklistId,
+        string targetWorkspaceId,
+        string targetGroupId,
+        bool resetDoneStatus = false)
+    {
+        Checklist? copiedSnapshot = null;
+        lock (_sync)
+        {
+            var sourceWs = FindWorkspaceUnsafe(sourceWorkspaceId);
+            var targetGroup = FindGroupUnsafe(targetWorkspaceId, targetGroupId);
+            var sourceChecklist = sourceWs?.Checklists.FirstOrDefault(c =>
+                string.Equals(c.Id, checklistId, StringComparison.Ordinal));
+            if (sourceWs is null || targetGroup is null || sourceChecklist is null)
+            {
+                return null;
+            }
+
+            var clone = ChecklistService.CloneChecklist(
+                sourceChecklist,
+                resetDoneStatus: resetDoneStatus,
+                linkToWorkspaceSource: false);
+            targetGroup.Checklists.Add(clone);
+            copiedSnapshot = CloneWithIds(clone);
+        }
+
+        Save();
+        return copiedSnapshot;
+    }
+
     public IReadOnlyList<Checklist> GetGroupChecklists(string workspaceId, string groupId)
     {
         lock (_sync)
@@ -471,6 +527,32 @@ public sealed partial class JsonAppDataStore
         if (updated) Save();
     }
 
+    public Checklist? CopyGroupChecklistToWorkspace(
+        string sourceWorkspaceId,
+        string sourceGroupId,
+        string checklistId,
+        string targetWorkspaceId,
+        bool resetDoneStatus = false)
+    {
+        Checklist? copiedSnapshot = null;
+        lock (_sync)
+        {
+            var sourceGroup = FindGroupUnsafe(sourceWorkspaceId, sourceGroupId);
+            var targetWs = FindWorkspaceUnsafe(targetWorkspaceId);
+            var sourceChecklist = sourceGroup?.Checklists.FirstOrDefault(c =>
+                string.Equals(c.Id, checklistId, StringComparison.Ordinal));
+            if (sourceGroup is null || targetWs is null || sourceChecklist is null)
+            {
+                return null;
+            }
+
+            copiedSnapshot = AddClonedChecklistToWorkspaceUnsafe(targetWs, sourceChecklist, resetDoneStatus);
+        }
+
+        Save();
+        return copiedSnapshot;
+    }
+
     public Checklist? CopyChecklistToGroup(
         string sourceWorkspaceId,
         string sourceGroupId,
@@ -516,6 +598,26 @@ public sealed partial class JsonAppDataStore
         {
             ChecklistService.ApplyDefaultChecklistToAllGroups(workspace, syncExisting: true);
         }
+    }
+
+    private static Checklist AddClonedChecklistToWorkspaceUnsafe(
+        Workspace targetWorkspace,
+        Checklist sourceChecklist,
+        bool resetDoneStatus)
+    {
+        bool wasEmpty = targetWorkspace.Checklists.Count == 0;
+        var clone = ChecklistService.CloneChecklist(
+            sourceChecklist,
+            resetDoneStatus: resetDoneStatus,
+            linkToWorkspaceSource: false);
+        targetWorkspace.Checklists.Add(clone);
+
+        if (wasEmpty || ChecklistService.IsDefaultChecklist(targetWorkspace, clone.Id))
+        {
+            ChecklistService.ApplyDefaultChecklistToAllGroups(targetWorkspace, syncExisting: true);
+        }
+
+        return CloneWithIds(clone);
     }
 
     private static List<ChecklistItem> BuildItemsFromTexts(IEnumerable<string>? itemTexts)

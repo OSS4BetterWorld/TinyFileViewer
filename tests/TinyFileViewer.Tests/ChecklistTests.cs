@@ -486,4 +486,78 @@ public sealed class ChecklistTests : IDisposable
         Assert.False(loaded.AutoSwitchToColumns);
         Assert.Equal(ChecklistViewMode.List, loaded.ViewMode);
     }
+
+    [Fact]
+    public void CopyChecklist_WorkspaceToWorkspace_AndAppliesDefaultWhenTargetEmpty()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+        var ws1 = store.GetActiveWorkspace();
+        var ws2 = store.CreateWorkspace("WS2");
+        var ws2Group2 = store.CreatePinnedGroup(ws2.Id, "WS2 Group 2");
+
+        var src = store.CreateWorkspaceChecklist(ws1.Id, "Standard QA", ["Lint", "Test"]);
+        store.UpdateWorkspaceChecklistItem(ws1.Id, src.Id, src.Items[0].Id, doneStatus: true);
+        store.SetWorkspaceChecklistViewMode(ws1.Id, src.Id, ChecklistViewMode.Columns, columnCount: 3, autoSwitchToColumns: false);
+
+        var copied = store.CopyWorkspaceChecklistToWorkspace(ws1.Id, src.Id, ws2.Id, resetDoneStatus: false);
+        Assert.NotNull(copied);
+        Assert.NotEqual(src.Id, copied.Id);
+        Assert.True(copied.Items[0].DoneStatus);
+        Assert.Equal(ChecklistViewMode.Columns, copied.ViewMode);
+        Assert.Equal(3, copied.ColumnCount);
+        Assert.False(copied.AutoSwitchToColumns);
+
+        // Since it was ws2's first checklist, it becomes ws2's default and applies to all groups in ws2.
+        Assert.Equal(copied.Id, store.GetWorkspaceDefaultChecklist(ws2.Id)?.Id);
+        Assert.Single(store.GetGroupChecklists(ws2.Id, ws2.PinnedGroups[0].Id));
+        Assert.Single(store.GetGroupChecklists(ws2.Id, ws2Group2.Id));
+
+        var copiedReset = store.CopyWorkspaceChecklistToWorkspace(ws1.Id, src.Id, ws2.Id, resetDoneStatus: true);
+        Assert.NotNull(copiedReset);
+        Assert.All(copiedReset.Items, i => Assert.False(i.DoneStatus));
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+        Assert.Equal(2, reloaded.GetWorkspaceChecklists(ws2.Id).Count);
+    }
+
+    [Fact]
+    public void CopyChecklist_WorkspaceToGroup_AndGroupToWorkspace_WorkIndependently()
+    {
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+        var ws1 = store.GetActiveWorkspace();
+        var ws1Group = ws1.PinnedGroups[0];
+        var ws2 = store.CreateWorkspace("WS2");
+        var ws2Group = ws2.PinnedGroups[0];
+
+        var wsCl = store.CreateWorkspaceChecklist(ws1.Id, "Template", ["Check 1", "Check 2"]);
+        store.UpdateWorkspaceChecklistItem(ws1.Id, wsCl.Id, wsCl.Items[0].Id, doneStatus: true);
+
+        // Workspace -> Group (cross-workspace, independent custom copy)
+        var groupCopy = store.CopyWorkspaceChecklistToGroup(ws1.Id, wsCl.Id, ws2.Id, ws2Group.Id, resetDoneStatus: true);
+        Assert.NotNull(groupCopy);
+        Assert.Null(groupCopy.SourceWorkspaceChecklistId);
+        Assert.All(groupCopy.Items, i => Assert.False(i.DoneStatus));
+
+        // Mutate group copy, then copy Group -> Workspace (promote to ws2)
+        store.SetGroupChecklistItemDoneStatus(ws2.Id, ws2Group.Id, groupCopy.Id, groupCopy.Items[1].Id, true);
+        var promoted = store.CopyGroupChecklistToWorkspace(ws2.Id, ws2Group.Id, groupCopy.Id, ws2.Id, resetDoneStatus: false);
+        Assert.NotNull(promoted);
+        Assert.False(promoted.Items[0].DoneStatus);
+        Assert.True(promoted.Items[1].DoneStatus);
+
+        // Also promote ws2 group checklist back into ws1 workspace
+        var crossPromoted = store.CopyGroupChecklistToWorkspace(ws2.Id, ws2Group.Id, groupCopy.Id, ws1.Id, resetDoneStatus: true);
+        Assert.NotNull(crossPromoted);
+        Assert.All(crossPromoted.Items, i => Assert.False(i.DoneStatus));
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+        Assert.Equal(2, reloaded.GetWorkspaceChecklists(ws1.Id).Count);
+        Assert.Single(reloaded.GetWorkspaceChecklists(ws2.Id));
+        Assert.Contains(reloaded.GetGroupChecklists(ws2.Id, ws2Group.Id), c => c.Id == groupCopy.Id);
+        Assert.Single(reloaded.GetGroupChecklists(ws1.Id, ws1Group.Id));
+    }
 }

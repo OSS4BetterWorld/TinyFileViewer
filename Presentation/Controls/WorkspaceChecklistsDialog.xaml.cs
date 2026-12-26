@@ -377,6 +377,8 @@ public partial class WorkspaceChecklistsDialog : Window
         btn_ws_cl_view_columns.IsEnabled = enabled;
         cmb_ws_cl_columns.IsEnabled = enabled;
         btn_ws_cl_rename.IsEnabled = enabled;
+        btn_ws_cl_copy.IsEnabled = enabled &&
+            CopyChecklistDialog.BuildTargetsForWorkspaceSource(_appData.State, _workspaceId).Count > 0;
         btn_ws_cl_delete.IsEnabled = enabled;
         txt_ws_cl_new_item.IsEnabled = enabled;
         btn_ws_cl_add_item.IsEnabled = enabled;
@@ -446,6 +448,48 @@ public partial class WorkspaceChecklistsDialog : Window
         HasChanges = true;
         lbl_ws_cl_status.Text = $"Renamed checklist to '{newName.Trim()}'.";
         Refresh();
+    }
+
+    private void OnCopyChecklistClick(object sender, RoutedEventArgs e)
+    {
+        if (_selectedChecklistId is null) return;
+        var current = _checklistStore.GetWorkspaceChecklists(_workspaceId)
+            .FirstOrDefault(c => c.Id == _selectedChecklistId);
+        if (current is null) return;
+
+        var targets = CopyChecklistDialog.BuildTargetsForWorkspaceSource(_appData.State, _workspaceId);
+        if (targets.Count == 0)
+        {
+            lbl_ws_cl_status.Text = "No target Workspace or Pinned Group available.";
+            return;
+        }
+
+        var dlg = new CopyChecklistDialog(current.Name, targets)
+        {
+            Owner = this
+        };
+        if (dlg.ShowDialog() != true || dlg.SelectedTarget is null) return;
+
+        var target = dlg.SelectedTarget;
+        Checklist? copied = target.Kind == CopyChecklistTargetKind.Workspace
+            ? _checklistStore.CopyWorkspaceChecklistToWorkspace(
+                _workspaceId,
+                current.Id,
+                target.WorkspaceId,
+                resetDoneStatus: dlg.ResetDoneStatus)
+            : _checklistStore.CopyWorkspaceChecklistToGroup(
+                _workspaceId,
+                current.Id,
+                target.WorkspaceId,
+                target.GroupId!,
+                resetDoneStatus: dlg.ResetDoneStatus);
+
+        if (copied is not null)
+        {
+            HasChanges = true;
+            lbl_ws_cl_status.Text = $"Copied '{current.Name}' to '{target.DisplayName}'.";
+            Refresh();
+        }
     }
 
     private void OnDeleteChecklistClick(object sender, RoutedEventArgs e)

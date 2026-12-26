@@ -150,8 +150,9 @@ public partial class GroupChecklistPanelControl : UserControl
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        bool hasOtherGroup = GetCopyTargets().Count > 0;
-        btn_gc_copy.IsEnabled = hasOtherGroup;
+        bool hasCopyTarget = _appData is not null &&
+            CopyChecklistDialog.BuildTargetsForGroupSource(_appData.State, _workspaceId, _groupId).Count > 0;
+        btn_gc_copy.IsEnabled = hasCopyTarget;
         _lastActiveChecklist = active;
 
         if (active.Items.Count == 0)
@@ -379,15 +380,15 @@ public partial class GroupChecklistPanelControl : UserControl
 
     private void OnCopyChecklistClick(object sender, RoutedEventArgs e)
     {
-        if (_checklistStore is null || _workspaceId is null || _groupId is null || _activeChecklistId is null) return;
+        if (_appData is null || _checklistStore is null || _workspaceId is null || _groupId is null || _activeChecklistId is null) return;
         var current = _checklistStore.GetGroupChecklists(_workspaceId, _groupId)
             .FirstOrDefault(c => c.Id == _activeChecklistId);
         if (current is null) return;
 
-        var targets = GetCopyTargets();
+        var targets = CopyChecklistDialog.BuildTargetsForGroupSource(_appData.State, _workspaceId, _groupId);
         if (targets.Count == 0)
         {
-            StatusChanged?.Invoke(this, "Create another Pinned Group first to copy a checklist.");
+            StatusChanged?.Invoke(this, "Create another Workspace or Pinned Group first to copy a checklist.");
             return;
         }
 
@@ -398,18 +399,26 @@ public partial class GroupChecklistPanelControl : UserControl
         if (dlg.ShowDialog() != true || dlg.SelectedTarget is null) return;
 
         var target = dlg.SelectedTarget;
-        var copied = _checklistStore.CopyChecklistToGroup(
-            _workspaceId,
-            _groupId,
-            current.Id,
-            target.WorkspaceId,
-            target.GroupId,
-            resetDoneStatus: dlg.ResetDoneStatus);
+        Checklist? copied = target.Kind == CopyChecklistTargetKind.Workspace
+            ? _checklistStore.CopyGroupChecklistToWorkspace(
+                _workspaceId,
+                _groupId,
+                current.Id,
+                target.WorkspaceId,
+                resetDoneStatus: dlg.ResetDoneStatus)
+            : _checklistStore.CopyChecklistToGroup(
+                _workspaceId,
+                _groupId,
+                current.Id,
+                target.WorkspaceId,
+                target.GroupId!,
+                resetDoneStatus: dlg.ResetDoneStatus);
 
         if (copied is not null)
         {
             ChecklistsChanged?.Invoke(this, EventArgs.Empty);
             StatusChanged?.Invoke(this, $"Copied checklist '{current.Name}' to '{target.DisplayName}'");
+            Refresh();
         }
     }
 
@@ -449,33 +458,6 @@ public partial class GroupChecklistPanelControl : UserControl
         ChecklistsChanged?.Invoke(this, EventArgs.Empty);
         Refresh();
         txt_gc_new_item.Focus();
-    }
-
-    private List<CopyChecklistDialog.TargetGroupOption> GetCopyTargets()
-    {
-        var results = new List<CopyChecklistDialog.TargetGroupOption>();
-        if (_appData is null || _workspaceId is null || _groupId is null) return results;
-
-        var activeWs = _appData.State.Workspaces.FirstOrDefault(w => string.Equals(w.Id, _workspaceId, StringComparison.Ordinal));
-        if (activeWs is not null)
-        {
-            foreach (var group in activeWs.PinnedGroups)
-            {
-                if (string.Equals(group.Id, _groupId, StringComparison.Ordinal)) continue;
-                results.Add(new CopyChecklistDialog.TargetGroupOption(activeWs.Id, group.Id, group.Name));
-            }
-        }
-
-        foreach (var ws in _appData.State.Workspaces)
-        {
-            if (string.Equals(ws.Id, _workspaceId, StringComparison.Ordinal)) continue;
-            foreach (var group in ws.PinnedGroups)
-            {
-                results.Add(new CopyChecklistDialog.TargetGroupOption(ws.Id, group.Id, $"{ws.Name} / {group.Name}"));
-            }
-        }
-
-        return results;
     }
 
     private string? PromptTextDialog(string title, string label, string initialValue)

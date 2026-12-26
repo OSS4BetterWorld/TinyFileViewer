@@ -145,6 +145,14 @@
                                     Tag="sc_btn"
                                     Padding="8,4"
                                     Click="OnRenameChecklistClick"/>
+                            <Button x:Name="btn_ws_cl_copy"
+                                    Content="Copy to..."
+                                    Style="{StaticResource sc_btn}"
+                                    Tag="sc_btn"
+                                    Padding="8,4"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Copy this checklist to another Workspace or Pinned Group"
+                                    Click="OnCopyChecklistClick"/>
                             <Button x:Name="btn_ws_cl_delete"
                                     Content="Delete"
                                     Style="{StaticResource sc_btn_danger}"
