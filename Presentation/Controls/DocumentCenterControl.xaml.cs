@@ -629,6 +629,16 @@ public partial class DocumentCenterControl : UserControl
         openItem.Click += (_, _) => RequestOpenFile(filePath, activateTab: true);
         menu.Items.Add(openItem);
 
+        var openFolderItem = new MenuItem
+        {
+            Name = "mnu_pinned_open_folder",
+            Tag = "sc_menu_item",
+            Header = "Open Folder",
+            ToolTip = "Open the containing folder in File Explorer"
+        };
+        openFolderItem.Click += (_, _) => OpenContainingFolder(filePath);
+        menu.Items.Add(openFolderItem);
+
         if (_pinnedSelection.Count > 1)
         {
             var openSelectedItem = new MenuItem { Header = $"Open Selected ({_pinnedSelection.Count})" };
@@ -1310,6 +1320,19 @@ public partial class DocumentCenterControl : UserControl
     {
         bool shouldActivate = activateTab ?? !IsShiftHeld();
         OpenFileRequested?.Invoke(this, new OpenFileRequestEventArgs(filePath, shouldActivate));
+    }
+
+    private void OpenContainingFolder(string filePath)
+    {
+        var result = FileLocationService.OpenContainingFolder(filePath);
+        if (result.Success)
+        {
+            StatusChanged?.Invoke(this, $"Opened folder: {result.TargetPath}");
+        }
+        else
+        {
+            StatusChanged?.Invoke(this, result.ErrorMessage ?? "Could not open containing folder.");
+        }
     }
 
     private void OpenSelectedPinnedFiles()
