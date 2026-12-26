@@ -400,4 +400,90 @@ public sealed class ChecklistTests : IDisposable
         Assert.Equal(3, reloadedG1Cl.ColumnCount);
         Assert.Equal(ChecklistViewMode.List, reloaded.GetGroupChecklists(ws.Id, group2.Id)[0].ViewMode);
     }
+
+    [Fact]
+    public void AutoSwitchToColumns_SwitchesOnlyWhenHeightOverflowsAndItemsAreShort()
+    {
+        // Overflows height (220 > 155) AND short items (180 <= (480 - 6) / 2 = 237) -> true
+        Assert.True(ChecklistService.ShouldAutoSwitchToColumns(
+            itemCount: 8,
+            columnCount: 2,
+            viewportWidth: 480,
+            viewportHeight: 155,
+            estimatedListHeight: 220,
+            maxItemWidth: 180));
+
+        // Does NOT overflow height (120 <= 155) -> false
+        Assert.False(ChecklistService.ShouldAutoSwitchToColumns(
+            itemCount: 4,
+            columnCount: 2,
+            viewportWidth: 480,
+            viewportHeight: 155,
+            estimatedListHeight: 120,
+            maxItemWidth: 120));
+
+        // Overflows height, but items are TOO WIDE (300 > 237) -> false
+        Assert.False(ChecklistService.ShouldAutoSwitchToColumns(
+            itemCount: 8,
+            columnCount: 2,
+            viewportWidth: 480,
+            viewportHeight: 155,
+            estimatedListHeight: 220,
+            maxItemWidth: 300));
+
+        // Narrow viewport (< 240) -> false
+        Assert.False(ChecklistService.ShouldAutoSwitchToColumns(
+            itemCount: 8,
+            columnCount: 2,
+            viewportWidth: 200,
+            viewportHeight: 155,
+            estimatedListHeight: 220,
+            maxItemWidth: 80));
+
+        // Single item -> false
+        Assert.False(ChecklistService.ShouldAutoSwitchToColumns(
+            itemCount: 1,
+            columnCount: 2,
+            viewportWidth: 500,
+            viewportHeight: 20,
+            estimatedListHeight: 40,
+            maxItemWidth: 100));
+    }
+
+    [Fact]
+    public void ResolveEffectiveViewMode_RespectsAutoFlagAndManualOverridePersistence()
+    {
+        var cl = new Checklist
+        {
+            Name = "Auto Test",
+            ViewMode = ChecklistViewMode.List,
+            ColumnCount = 2,
+            AutoSwitchToColumns = true,
+            Items = Enumerable.Range(1, 8).Select(i => new ChecklistItem { Text = $"Item {i}" }).ToList()
+        };
+
+        // Auto ON -> resolves to Columns when overflowing and short
+        Assert.Equal(ChecklistViewMode.Columns, ChecklistService.ResolveEffectiveViewMode(cl, 480, 155, 220, 140));
+
+        // Manual override to List (Auto OFF) -> stays List even when overflowing and short
+        cl.AutoSwitchToColumns = false;
+        cl.ViewMode = ChecklistViewMode.List;
+        Assert.Equal(ChecklistViewMode.List, ChecklistService.ResolveEffectiveViewMode(cl, 480, 155, 220, 140));
+
+        // Persistence check
+        var store = new JsonAppDataStore(_storePath);
+        store.Load();
+        var ws = store.GetActiveWorkspace();
+        var group = ws.PinnedGroups[0];
+        var created = store.CreateGroupChecklist(ws.Id, group.Id, "Auto Checklist", ["1", "2"]);
+        Assert.True(created.AutoSwitchToColumns);
+
+        store.SetGroupChecklistViewMode(ws.Id, group.Id, created.Id, ChecklistViewMode.List, autoSwitchToColumns: false);
+
+        var reloaded = new JsonAppDataStore(_storePath);
+        reloaded.Load();
+        var loaded = reloaded.GetGroupChecklists(ws.Id, group.Id)[0];
+        Assert.False(loaded.AutoSwitchToColumns);
+        Assert.Equal(ChecklistViewMode.List, loaded.ViewMode);
+    }
 }

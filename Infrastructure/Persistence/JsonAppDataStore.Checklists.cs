@@ -236,7 +236,8 @@ public sealed partial class JsonAppDataStore
         string workspaceId,
         string checklistId,
         ChecklistViewMode viewMode,
-        int? columnCount = null)
+        int? columnCount = null,
+        bool? autoSwitchToColumns = null)
     {
         bool updated = false;
         lock (_sync)
@@ -259,6 +260,12 @@ public sealed partial class JsonAppDataStore
                     checklist.ColumnCount = clamped;
                     updated = true;
                 }
+            }
+
+            if (autoSwitchToColumns.HasValue && checklist.AutoSwitchToColumns != autoSwitchToColumns.Value)
+            {
+                checklist.AutoSwitchToColumns = autoSwitchToColumns.Value;
+                updated = true;
             }
         }
         if (updated) Save();
@@ -429,7 +436,8 @@ public sealed partial class JsonAppDataStore
         string groupId,
         string checklistId,
         ChecklistViewMode viewMode,
-        int? columnCount = null)
+        int? columnCount = null,
+        bool? autoSwitchToColumns = null)
     {
         bool updated = false;
         lock (_sync)
@@ -452,6 +460,12 @@ public sealed partial class JsonAppDataStore
                     checklist.ColumnCount = clamped;
                     updated = true;
                 }
+            }
+
+            if (autoSwitchToColumns.HasValue && checklist.AutoSwitchToColumns != autoSwitchToColumns.Value)
+            {
+                checklist.AutoSwitchToColumns = autoSwitchToColumns.Value;
+                updated = true;
             }
         }
         if (updated) Save();
@@ -524,6 +538,7 @@ public sealed partial class JsonAppDataStore
         SourceWorkspaceChecklistId = source.SourceWorkspaceChecklistId,
         ViewMode = source.ViewMode,
         ColumnCount = ChecklistService.ClampColumnCount(source.ColumnCount),
+        AutoSwitchToColumns = source.AutoSwitchToColumns,
         Items = (source.Items ?? []).Select(CloneItemWithId).ToList()
     };
 

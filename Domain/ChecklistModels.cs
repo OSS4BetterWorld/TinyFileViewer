@@ -22,6 +22,7 @@ public sealed class Checklist
     public string? SourceWorkspaceChecklistId { get; set; }
     public ChecklistViewMode ViewMode { get; set; } = ChecklistViewMode.List;
     public int ColumnCount { get; set; } = 2;
+    public bool AutoSwitchToColumns { get; set; } = true;
 }
 
 public readonly record struct ChecklistProgress(int DoneCount, int TotalCount)

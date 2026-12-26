@@ -17,6 +17,8 @@ public partial class GroupChecklistPanelControl : UserControl
     private bool _isExpanded;
     private bool _userToggledExpanded;
     private bool _isSyncingViewControls;
+    private Checklist? _lastActiveChecklist;
+    private ChecklistViewMode? _lastRenderedEffectiveMode;
 
     public event EventHandler<string>? StatusChanged;
     public event EventHandler? ChecklistsChanged;
@@ -150,10 +152,12 @@ public partial class GroupChecklistPanelControl : UserControl
 
         bool hasOtherGroup = GetCopyTargets().Count > 0;
         btn_gc_copy.IsEnabled = hasOtherGroup;
-        SyncViewModeControls(active.ViewMode, active.ColumnCount);
+        _lastActiveChecklist = active;
 
         if (active.Items.Count == 0)
         {
+            _lastRenderedEffectiveMode = active.ViewMode;
+            SyncViewModeControls(active, active.ViewMode);
             var emptyItems = new TextBlock
             {
                 Text = "No todo items yet. Type below and press Enter to add one.",
@@ -166,22 +170,29 @@ public partial class GroupChecklistPanelControl : UserControl
         }
 
         var itemElements = active.Items.Select(item => BuildChecklistItemRow(active.Id, item)).ToList();
-        ChecklistLayoutBuilder.PopulateItems(grid_gc_items, itemElements, active.ViewMode, active.ColumnCount);
+        var effectiveMode = ChecklistLayoutBuilder.ResolveEffectiveViewMode(active, sv_gc_items, itemElements);
+        _lastRenderedEffectiveMode = effectiveMode;
+        SyncViewModeControls(active, effectiveMode);
+        ChecklistLayoutBuilder.PopulateItems(grid_gc_items, itemElements, effectiveMode, active.ColumnCount);
     }
 
-    private void SyncViewModeControls(ChecklistViewMode viewMode, int columnCount)
+    private void SyncViewModeControls(Checklist checklist, ChecklistViewMode effectiveMode)
     {
-        bool isColumns = viewMode == ChecklistViewMode.Columns;
-        btn_gc_view_list.Style = (Style)FindResource(isColumns ? "sc_btn" : "sc_btn_primary");
-        btn_gc_view_list.Tag = isColumns ? "sc_btn" : "sc_btn_primary";
-        btn_gc_view_columns.Style = (Style)FindResource(isColumns ? "sc_btn_primary" : "sc_btn");
-        btn_gc_view_columns.Tag = isColumns ? "sc_btn_primary" : "sc_btn";
-        cmb_gc_columns.Visibility = isColumns ? Visibility.Visible : Visibility.Collapsed;
+        bool isAuto = checklist.AutoSwitchToColumns;
+        bool isColumnsEffective = effectiveMode == ChecklistViewMode.Columns;
+
+        btn_gc_view_auto.Style = (Style)FindResource(isAuto ? "sc_btn_primary" : "sc_btn");
+        btn_gc_view_auto.Tag = isAuto ? "sc_btn_primary" : "sc_btn";
+        btn_gc_view_list.Style = (Style)FindResource(!isAuto && checklist.ViewMode == ChecklistViewMode.List ? "sc_btn_primary" : "sc_btn");
+        btn_gc_view_list.Tag = !isAuto && checklist.ViewMode == ChecklistViewMode.List ? "sc_btn_primary" : "sc_btn";
+        btn_gc_view_columns.Style = (Style)FindResource(!isAuto && checklist.ViewMode == ChecklistViewMode.Columns ? "sc_btn_primary" : "sc_btn");
+        btn_gc_view_columns.Tag = !isAuto && checklist.ViewMode == ChecklistViewMode.Columns ? "sc_btn_primary" : "sc_btn";
+        cmb_gc_columns.Visibility = isColumnsEffective ? Visibility.Visible : Visibility.Collapsed;
 
         _isSyncingViewControls = true;
         try
         {
-            cmb_gc_columns.SelectedItem = ChecklistService.ClampColumnCount(columnCount);
+            cmb_gc_columns.SelectedItem = ChecklistService.ClampColumnCount(checklist.ColumnCount);
         }
         finally
         {
@@ -189,25 +200,51 @@ public partial class GroupChecklistPanelControl : UserControl
         }
     }
 
+    private void OnViewAutoClick(object sender, RoutedEventArgs e)
+        => SetActiveChecklistViewMode(ChecklistViewMode.List, autoSwitchToColumns: true);
+
     private void OnViewListClick(object sender, RoutedEventArgs e)
-        => SetActiveChecklistViewMode(ChecklistViewMode.List);
+        => SetActiveChecklistViewMode(ChecklistViewMode.List, autoSwitchToColumns: false);
 
     private void OnViewColumnsClick(object sender, RoutedEventArgs e)
-        => SetActiveChecklistViewMode(ChecklistViewMode.Columns);
+        => SetActiveChecklistViewMode(ChecklistViewMode.Columns, autoSwitchToColumns: false);
 
     private void OnColumnCountSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isSyncingViewControls) return;
-        if (cmb_gc_columns.SelectedItem is int colCount)
+        if (cmb_gc_columns.SelectedItem is int colCount && _lastActiveChecklist is not null)
         {
-            SetActiveChecklistViewMode(ChecklistViewMode.Columns, colCount);
+            SetActiveChecklistViewMode(
+                _lastActiveChecklist.AutoSwitchToColumns ? _lastActiveChecklist.ViewMode : ChecklistViewMode.Columns,
+                columnCount: colCount,
+                autoSwitchToColumns: _lastActiveChecklist.AutoSwitchToColumns);
         }
     }
 
-    private void SetActiveChecklistViewMode(ChecklistViewMode mode, int? columnCount = null)
+    private void OnItemsViewportSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_lastActiveChecklist is null || !_lastActiveChecklist.AutoSwitchToColumns || _lastActiveChecklist.Items.Count <= 1)
+        {
+            return;
+        }
+
+        var itemElements = _lastActiveChecklist.Items.Select(item => BuildChecklistItemRow(_lastActiveChecklist.Id, item)).ToList();
+        var effectiveMode = ChecklistLayoutBuilder.ResolveEffectiveViewMode(_lastActiveChecklist, sv_gc_items, itemElements);
+        if (effectiveMode != _lastRenderedEffectiveMode)
+        {
+            _lastRenderedEffectiveMode = effectiveMode;
+            SyncViewModeControls(_lastActiveChecklist, effectiveMode);
+            ChecklistLayoutBuilder.PopulateItems(grid_gc_items, itemElements, effectiveMode, _lastActiveChecklist.ColumnCount);
+        }
+    }
+
+    private void SetActiveChecklistViewMode(
+        ChecklistViewMode mode,
+        int? columnCount = null,
+        bool? autoSwitchToColumns = null)
     {
         if (_checklistStore is null || _workspaceId is null || _groupId is null || _activeChecklistId is null) return;
-        _checklistStore.SetGroupChecklistViewMode(_workspaceId, _groupId, _activeChecklistId, mode, columnCount);
+        _checklistStore.SetGroupChecklistViewMode(_workspaceId, _groupId, _activeChecklistId, mode, columnCount, autoSwitchToColumns);
         ChecklistsChanged?.Invoke(this, EventArgs.Empty);
         Refresh();
     }

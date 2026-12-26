@@ -12,9 +12,60 @@ public static class ChecklistService
     public const int DefaultColumnCount = 2;
     public const int MinColumnCount = 2;
     public const int MaxColumnCount = 6;
+    public const double ColumnGap = 6.0;
+    public const double MinWidthForAutoColumns = 240.0;
 
     public static int ClampColumnCount(int columnCount)
         => Math.Clamp(columnCount <= 0 ? DefaultColumnCount : columnCount, MinColumnCount, MaxColumnCount);
+
+    /// <summary>
+    /// Determines whether to auto-switch from List mode to Columns mode when the
+    /// list overflows the view height and every item fits comfortably in a column.
+    /// </summary>
+    public static bool ShouldAutoSwitchToColumns(
+        int itemCount,
+        int columnCount,
+        double viewportWidth,
+        double viewportHeight,
+        double estimatedListHeight,
+        double maxItemWidth)
+    {
+        if (itemCount <= 1 ||
+            viewportWidth < MinWidthForAutoColumns ||
+            viewportHeight <= 0 ||
+            estimatedListHeight <= viewportHeight ||
+            maxItemWidth <= 0)
+        {
+            return false;
+        }
+
+        int cols = ClampColumnCount(columnCount);
+        double availableColumnWidth = (viewportWidth - (cols - 1) * ColumnGap) / cols;
+        return availableColumnWidth > 0 && maxItemWidth <= availableColumnWidth;
+    }
+
+    public static ChecklistViewMode ResolveEffectiveViewMode(
+        Checklist checklist,
+        double viewportWidth,
+        double viewportHeight,
+        double estimatedListHeight,
+        double maxItemWidth)
+    {
+        if (!checklist.AutoSwitchToColumns)
+        {
+            return checklist.ViewMode;
+        }
+
+        return ShouldAutoSwitchToColumns(
+            checklist.Items?.Count ?? 0,
+            checklist.ColumnCount,
+            viewportWidth,
+            viewportHeight,
+            estimatedListHeight,
+            maxItemWidth)
+            ? ChecklistViewMode.Columns
+            : ChecklistViewMode.List;
+    }
 
     public static Checklist? ResolveDefaultChecklist(Workspace workspace)
     {
@@ -65,6 +116,7 @@ public static class ChecklistService
             SourceWorkspaceChecklistId = linkToWorkspaceSource ? source.Id : null,
             ViewMode = source.ViewMode,
             ColumnCount = ClampColumnCount(source.ColumnCount),
+            AutoSwitchToColumns = source.AutoSwitchToColumns,
             Items = (source.Items ?? [])
                 .Select(item => new ChecklistItem
                 {

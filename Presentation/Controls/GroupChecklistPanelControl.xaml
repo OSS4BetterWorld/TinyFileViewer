@@ -75,12 +75,20 @@
                 <!-- Active Checklist Actions Bar -->
                 <DockPanel x:Name="bar_gc_actions" Grid.Row="1" Margin="0,0,0,6" Visibility="Collapsed">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="btn_gc_view_auto"
+                                Content="Auto"
+                                Style="{StaticResource sc_btn}"
+                                Tag="sc_btn"
+                                Padding="7,2"
+                                ToolTip="Auto-switch to Columns mode when items overflow height and are short enough to fit side by side"
+                                Click="OnViewAutoClick"/>
                         <Button x:Name="btn_gc_view_list"
                                 Content="List"
                                 Style="{StaticResource sc_btn}"
                                 Tag="sc_btn"
                                 Padding="7,2"
-                                ToolTip="Display items in a single-column list"
+                                Margin="2,0,0,0"
+                                ToolTip="Always display items in a single-column list"
                                 Click="OnViewListClick"/>
                         <Button x:Name="btn_gc_view_columns"
                                 Content="Cols"
@@ -150,9 +158,11 @@
                 </DockPanel>
 
                 <!-- Todo Items -->
-                <ScrollViewer Grid.Row="2"
+                <ScrollViewer x:Name="sv_gc_items"
+                              Grid.Row="2"
                               MaxHeight="155"
-                              VerticalScrollBarVisibility="Auto">
+                              VerticalScrollBarVisibility="Auto"
+                              SizeChanged="OnItemsViewportSizeChanged">
                     <Grid x:Name="grid_gc_items"/>
                 </ScrollViewer>
 

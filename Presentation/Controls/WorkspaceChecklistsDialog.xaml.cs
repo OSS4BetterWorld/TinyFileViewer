@@ -14,6 +14,8 @@ public partial class WorkspaceChecklistsDialog : Window
     private readonly string _workspaceId;
     private string? _selectedChecklistId;
     private bool _isSyncingViewControls;
+    private Checklist? _lastSelectedChecklist;
+    private ChecklistViewMode? _lastRenderedEffectiveMode;
     public bool HasChanges { get; private set; }
 
     public WorkspaceChecklistsDialog(IAppDataStore appData, IChecklistStore checklistStore, string workspaceId)
@@ -149,6 +151,8 @@ public partial class WorkspaceChecklistsDialog : Window
 
         if (selected is null)
         {
+            _lastSelectedChecklist = null;
+            _lastRenderedEffectiveMode = null;
             var hint = new TextBlock
             {
                 Text = "Create or select a checklist on the left to manage its todo items.",
@@ -161,10 +165,12 @@ public partial class WorkspaceChecklistsDialog : Window
             return;
         }
 
-        SyncViewModeControls(selected.ViewMode, selected.ColumnCount);
+        _lastSelectedChecklist = selected;
 
         if (selected.Items.Count == 0)
         {
+            _lastRenderedEffectiveMode = selected.ViewMode;
+            SyncViewModeControls(selected, selected.ViewMode);
             var emptyItems = new TextBlock
             {
                 Text = "No items yet. Add a todo item below.",
@@ -177,22 +183,29 @@ public partial class WorkspaceChecklistsDialog : Window
         }
 
         var itemElements = selected.Items.Select(item => BuildTemplateItemRow(selected.Id, item)).ToList();
-        ChecklistLayoutBuilder.PopulateItems(grid_ws_cl_items, itemElements, selected.ViewMode, selected.ColumnCount);
+        var effectiveMode = ChecklistLayoutBuilder.ResolveEffectiveViewMode(selected, sv_ws_cl_items, itemElements);
+        _lastRenderedEffectiveMode = effectiveMode;
+        SyncViewModeControls(selected, effectiveMode);
+        ChecklistLayoutBuilder.PopulateItems(grid_ws_cl_items, itemElements, effectiveMode, selected.ColumnCount);
     }
 
-    private void SyncViewModeControls(ChecklistViewMode viewMode, int columnCount)
+    private void SyncViewModeControls(Checklist checklist, ChecklistViewMode effectiveMode)
     {
-        bool isColumns = viewMode == ChecklistViewMode.Columns;
-        btn_ws_cl_view_list.Style = (Style)FindResource(isColumns ? "sc_btn" : "sc_btn_primary");
-        btn_ws_cl_view_list.Tag = isColumns ? "sc_btn" : "sc_btn_primary";
-        btn_ws_cl_view_columns.Style = (Style)FindResource(isColumns ? "sc_btn_primary" : "sc_btn");
-        btn_ws_cl_view_columns.Tag = isColumns ? "sc_btn_primary" : "sc_btn";
-        cmb_ws_cl_columns.Visibility = isColumns ? Visibility.Visible : Visibility.Collapsed;
+        bool isAuto = checklist.AutoSwitchToColumns;
+        bool isColumnsEffective = effectiveMode == ChecklistViewMode.Columns;
+
+        btn_ws_cl_view_auto.Style = (Style)FindResource(isAuto ? "sc_btn_primary" : "sc_btn");
+        btn_ws_cl_view_auto.Tag = isAuto ? "sc_btn_primary" : "sc_btn";
+        btn_ws_cl_view_list.Style = (Style)FindResource(!isAuto && checklist.ViewMode == ChecklistViewMode.List ? "sc_btn_primary" : "sc_btn");
+        btn_ws_cl_view_list.Tag = !isAuto && checklist.ViewMode == ChecklistViewMode.List ? "sc_btn_primary" : "sc_btn";
+        btn_ws_cl_view_columns.Style = (Style)FindResource(!isAuto && checklist.ViewMode == ChecklistViewMode.Columns ? "sc_btn_primary" : "sc_btn");
+        btn_ws_cl_view_columns.Tag = !isAuto && checklist.ViewMode == ChecklistViewMode.Columns ? "sc_btn_primary" : "sc_btn";
+        cmb_ws_cl_columns.Visibility = isColumnsEffective ? Visibility.Visible : Visibility.Collapsed;
 
         _isSyncingViewControls = true;
         try
         {
-            cmb_ws_cl_columns.SelectedItem = ChecklistService.ClampColumnCount(columnCount);
+            cmb_ws_cl_columns.SelectedItem = ChecklistService.ClampColumnCount(checklist.ColumnCount);
         }
         finally
         {
@@ -200,25 +213,51 @@ public partial class WorkspaceChecklistsDialog : Window
         }
     }
 
+    private void OnViewAutoClick(object sender, RoutedEventArgs e)
+        => SetSelectedChecklistViewMode(ChecklistViewMode.List, autoSwitchToColumns: true);
+
     private void OnViewListClick(object sender, RoutedEventArgs e)
-        => SetSelectedChecklistViewMode(ChecklistViewMode.List);
+        => SetSelectedChecklistViewMode(ChecklistViewMode.List, autoSwitchToColumns: false);
 
     private void OnViewColumnsClick(object sender, RoutedEventArgs e)
-        => SetSelectedChecklistViewMode(ChecklistViewMode.Columns);
+        => SetSelectedChecklistViewMode(ChecklistViewMode.Columns, autoSwitchToColumns: false);
 
     private void OnColumnCountSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isSyncingViewControls) return;
-        if (cmb_ws_cl_columns.SelectedItem is int colCount)
+        if (cmb_ws_cl_columns.SelectedItem is int colCount && _lastSelectedChecklist is not null)
         {
-            SetSelectedChecklistViewMode(ChecklistViewMode.Columns, colCount);
+            SetSelectedChecklistViewMode(
+                _lastSelectedChecklist.AutoSwitchToColumns ? _lastSelectedChecklist.ViewMode : ChecklistViewMode.Columns,
+                columnCount: colCount,
+                autoSwitchToColumns: _lastSelectedChecklist.AutoSwitchToColumns);
         }
     }
 
-    private void SetSelectedChecklistViewMode(ChecklistViewMode mode, int? columnCount = null)
+    private void OnItemsViewportSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_lastSelectedChecklist is null || !_lastSelectedChecklist.AutoSwitchToColumns || _lastSelectedChecklist.Items.Count <= 1)
+        {
+            return;
+        }
+
+        var itemElements = _lastSelectedChecklist.Items.Select(item => BuildTemplateItemRow(_lastSelectedChecklist.Id, item)).ToList();
+        var effectiveMode = ChecklistLayoutBuilder.ResolveEffectiveViewMode(_lastSelectedChecklist, sv_ws_cl_items, itemElements);
+        if (effectiveMode != _lastRenderedEffectiveMode)
+        {
+            _lastRenderedEffectiveMode = effectiveMode;
+            SyncViewModeControls(_lastSelectedChecklist, effectiveMode);
+            ChecklistLayoutBuilder.PopulateItems(grid_ws_cl_items, itemElements, effectiveMode, _lastSelectedChecklist.ColumnCount);
+        }
+    }
+
+    private void SetSelectedChecklistViewMode(
+        ChecklistViewMode mode,
+        int? columnCount = null,
+        bool? autoSwitchToColumns = null)
     {
         if (_selectedChecklistId is null) return;
-        _checklistStore.SetWorkspaceChecklistViewMode(_workspaceId, _selectedChecklistId, mode, columnCount);
+        _checklistStore.SetWorkspaceChecklistViewMode(_workspaceId, _selectedChecklistId, mode, columnCount, autoSwitchToColumns);
         HasChanges = true;
         Refresh();
     }
@@ -333,6 +372,7 @@ public partial class WorkspaceChecklistsDialog : Window
 
     private void SetDetailControlsEnabled(bool enabled)
     {
+        btn_ws_cl_view_auto.IsEnabled = enabled;
         btn_ws_cl_view_list.IsEnabled = enabled;
         btn_ws_cl_view_columns.IsEnabled = enabled;
         cmb_ws_cl_columns.IsEnabled = enabled;

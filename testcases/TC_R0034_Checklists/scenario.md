@@ -64,3 +64,11 @@
    - Expected: Items return to single-column list mode.
 5. Switch back to `Cols` (2 columns) and restart TinyFileViewer.
    - Expected: Chosen view mode and column count are persisted per checklist.
+
+### 9. Auto Switch to Columns Mode
+1. Leave `Auto` enabled (default for new checklists) and add 8+ short items (e.g., `"Step 1"` .. `"Step 8"`) until total list height exceeds the checklist scroll height (`155px` in the Document Center panel).
+   - Expected: Automatically switches to **2 columns** (`Columns` mode) when items fit inside a column width.
+2. Add a very long single-line item whose width exceeds half the viewport width.
+   - Expected: Automatically falls back to **List** mode so items remain easy to read.
+3. Click `List` or `Cols` manually to override `Auto`.
+   - Expected: Stays pinned to the chosen mode regardless of item count or width; clicking `Auto` re-enables automatic switching.
